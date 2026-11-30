@@ -103,11 +103,17 @@ UPDATE orders o
    AND o.seller_business_id = b.id;
 
 UPDATE delivery_route_batches rb
-   SET delivery_zone_id = COALESCE(o.delivery_zone_id, b.delivery_zone_id),
-       total_orders_count = (SELECT COUNT(*) FROM orders o2 WHERE o2.route_batch_id = rb.id),
-       total_cartons_count = COALESCE((SELECT SUM(oi.quantity) FROM orders o2 JOIN order_items oi ON oi.order_id = o2.id WHERE o2.route_batch_id = rb.id), 0),
+   SET delivery_zone_id = COALESCE(
+         (SELECT o.delivery_zone_id
+            FROM orders o
+           WHERE o.route_batch_id = rb.id
+             AND o.delivery_zone_id IS NOT NULL
+           ORDER BY o.created_at DESC
+           LIMIT 1),
+         b.delivery_zone_id),
+       total_orders_count = (SELECT COUNT(*)::int FROM orders o2 WHERE o2.route_batch_id = rb.id),
+       total_cartons_count = COALESCE((SELECT SUM(oi.quantity)::int FROM orders o2 JOIN order_items oi ON oi.order_id = o2.id WHERE o2.route_batch_id = rb.id), 0),
        max_carton_limit = COALESCE(b.default_unassigned_batch_max_cartons, 80),
-       total_value_tzs = COALESCE((SELECT SUM(o3.expected_total_tzs) FROM orders o3 WHERE o3.route_batch_id = rb.id), 0)
+       total_value_tzs = COALESCE((SELECT SUM(o3.expected_total_tzs)::bigint FROM orders o3 WHERE o3.route_batch_id = rb.id), 0)
   FROM business_profiles b
-  LEFT JOIN orders o ON o.route_batch_id = rb.id
  WHERE rb.seller_business_id = b.id;
