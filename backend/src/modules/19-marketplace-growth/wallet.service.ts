@@ -136,6 +136,7 @@ export class MerchantWalletService {
       }
 
       let sponsorshipId: string | undefined;
+      let boostMetadata: Record<string, unknown> = {};
       if (isBoostPurpose(dto.purpose)) {
         const boost = await tx.platformBoostConfig.findUniqueOrThrow({
           where: { id: BOOST_CONFIG_ID },
@@ -143,22 +144,52 @@ export class MerchantWalletService {
         if (!boost.isSponsoredBoostEnabled) {
           throw new BadRequestException('Sponsored Boost is disabled.');
         }
-        const weekly = dto.purpose === 'WEEKLY_BOOST';
-        const price = weekly
-          ? boost.weeklySponsorshipPriceTzs
-          : boost.dailySponsorshipPriceTzs;
-        if (baseAmountTzs < price) {
-          throw new BadRequestException(`Boost payment must be at least TZS ${price.toString()}.`);
+
+        let durationDays: number;
+        let boostMultiplier: number;
+        if (dto.planId) {
+          const plan = await tx.platformSponsorshipPlan.findUnique({
+            where: { id: dto.planId },
+          });
+          if (!plan || !plan.isActive) {
+            throw new BadRequestException('Sponsorship plan is not available.');
+          }
+          if (baseAmountTzs !== plan.priceTzs) {
+            throw new BadRequestException(`Plan price is TZS ${plan.priceTzs.toString()}.`);
+          }
+          const expectedPurpose = plan.durationDays >= 7 ? 'WEEKLY_BOOST' : 'DAILY_BOOST';
+          if (dto.purpose !== expectedPurpose) {
+            throw new BadRequestException(`Plan requires ${expectedPurpose}.`);
+          }
+          durationDays = plan.durationDays;
+          boostMultiplier = plan.boostMultiplier;
+          boostMetadata = {
+            planId: plan.id,
+            planCode: plan.code,
+            planName: plan.name,
+            planDurationDays: plan.durationDays,
+          };
+        } else {
+          const weekly = dto.purpose === 'WEEKLY_BOOST';
+          const price = weekly
+            ? boost.weeklySponsorshipPriceTzs
+            : boost.dailySponsorshipPriceTzs;
+          if (baseAmountTzs < price) {
+            throw new BadRequestException(`Boost payment must be at least TZS ${price.toString()}.`);
+          }
+          durationDays = weekly ? 7 : 1;
+          boostMultiplier = weekly ? boost.weeklyBoostMultiplier : boost.dailyBoostMultiplier;
         }
+
         const now = new Date();
         const sponsorship = await tx.merchantSponsorship.create({ data: {
           businessProfileId,
           tierCode: dto.purpose,
           amountPaidTzs: baseAmountTzs,
           status: 'PENDING_PAYMENT',
-          boostMultiplier: weekly ? boost.weeklyBoostMultiplier : boost.dailyBoostMultiplier,
+          boostMultiplier,
           startsAt: now,
-          expiresAt: new Date(now.getTime() + (weekly ? 7 : 1) * 86400000),
+          expiresAt: new Date(now.getTime() + durationDays * 86400000),
         } });
         sponsorshipId = sponsorship.id;
       }
@@ -233,6 +264,7 @@ export class MerchantWalletService {
         metadata: {
           purpose: dto.purpose,
           ...feeMetadata,
+          ...boostMetadata,
           ...(sponsorshipId ? { sponsorshipId } : {}),
           gatewayFeeBps: config.gatewayFeeBps,
           passThroughGatewayFee: config.passThroughGatewayFee,
@@ -441,6 +473,9 @@ export class MerchantWalletService {
           : isFeeSettlementPurpose(walletTx.purpose)
             ? 'EVPAY_UNBILLED_FEES_SETTLED'
             : 'EVPAY_BOOST_PAYMENT_COMPLETED';
+      const auditMetadata = metadataRecord(walletTx.metadata);
+      const planId = stringField(auditMetadata.planId);
+      const planCode = stringField(auditMetadata.planCode);
       await tx.financialAuditLog.create({ data: {
         sellerBusinessId: walletTx.businessProfileId,
         eventType,
@@ -453,6 +488,8 @@ export class MerchantWalletService {
           externalProviderRef: dto.externalProviderRef ?? walletTx.externalProviderRef,
           settledEntriesCount,
           sponsorshipId,
+          ...(planId ? { planId } : {}),
+          ...(planCode ? { planCode } : {}),
         },
       } });
 

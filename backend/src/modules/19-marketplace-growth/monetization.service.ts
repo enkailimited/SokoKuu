@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@database/prisma.service';
-import { AdminWalletCreditDto, BoostConfigDto, BoostRequestDto, FeeConfigDto, SponsorshipDto } from './growth.dto';
+import { AdminWalletCreditDto, BoostConfigDto, BoostRequestDto, FeeConfigDto, SponsorshipDto, SponsorshipPlanDto } from './growth.dto';
 import { BOOST_CONFIG_ID, FEE_CONFIG_ID } from './service-fee';
 import { createWalletTxRef } from './wallet-billing';
 
@@ -14,6 +14,49 @@ export class MonetizationService {
   async boostConfig() {
     return this.db.platformBoostConfig.findUniqueOrThrow({ where: { id: BOOST_CONFIG_ID } });
   }
+
+  async sponsorshipPlans() {
+    return this.db.platformSponsorshipPlan.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  async saveSponsorshipPlan(dto: SponsorshipPlanDto, adminId: string) {
+    const code = dto.code.trim().toUpperCase();
+    const priceTzs = BigInt(dto.priceTzs);
+    if (priceTzs <= 0n) throw new BadRequestException('Plan price must be greater than zero.');
+
+    return this.db.runInTransaction('ReadCommitted', async (tx) => {
+      const duplicate = await tx.platformSponsorshipPlan.findFirst({ where: { code } });
+      if (duplicate && duplicate.id !== dto.planId) {
+        throw new BadRequestException('A sponsorship plan with that code already exists.');
+      }
+      const data = {
+        code,
+        name: dto.name.trim(),
+        description: dto.description?.trim() || null,
+        durationDays: dto.durationDays,
+        priceTzs,
+        boostMultiplier: dto.boostMultiplier,
+        isActive: dto.isActive ?? true,
+        sortOrder: dto.sortOrder ?? 0,
+      };
+      const plan = dto.planId
+        ? await tx.platformSponsorshipPlan.update({ where: { id: dto.planId }, data })
+        : await tx.platformSponsorshipPlan.create({
+            data: { ...data, createdByAdminId: adminId },
+          });
+      await tx.securityAuditLog.create({
+        data: {
+          userId: adminId,
+          eventType: 'SPONSORSHIP_PLAN_SAVED',
+          details: { planId: plan.id, code, priceTzs: priceTzs.toString() },
+        },
+      });
+      return plan;
+    });
+  }
+
   async fees() {
     const [config, totals] = await Promise.all([this.feeConfig(), this.db.$queryRaw`
       SELECT b.id AS "businessProfileId", b.business_name AS "businessName", e.seller_role AS "sellerRole",
@@ -86,11 +129,12 @@ export class MonetizationService {
     return merchant.id;
   }
   async summary(id: string) {
-    const [feeConfig, boostConfig, totals, sponsorships] = await Promise.all([
+    const [feeConfig, boostConfig, totals, sponsorships, plans] = await Promise.all([
       this.feeConfig(), this.boostConfig(), this.db.merchantServiceFeeEntry.aggregate({ where: { businessProfileId: id }, _sum: { totalFeeTzs: true }, _count: true }),
       this.db.merchantSponsorship.findMany({ where: { businessProfileId: id }, orderBy: { createdAt: 'desc' }, take: 30 }),
+      this.sponsorshipPlans(),
     ]);
-    return { feeConfig, boostConfig, accruedTotalTzs: (totals._sum.totalFeeTzs ?? 0n).toString(), orderCount: totals._count, sponsorships };
+    return { feeConfig, boostConfig, accruedTotalTzs: (totals._sum.totalFeeTzs ?? 0n).toString(), orderCount: totals._count, sponsorships, plans };
   }
   async requestBoost(id: string, dto: BoostRequestDto) {
     const config = await this.boostConfig();

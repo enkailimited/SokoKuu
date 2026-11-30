@@ -226,10 +226,27 @@ describe('Marketplace growth: ranking', () => {
   });
 });
 
-describe('Marketplace growth: admin config', () => {
-  function monetizationDb() {
+function monetizationDb() {
     const update = jest.fn(async ({ data }: any) => data);
     const audit = jest.fn(async () => ({}));
+    const planFindFirst = jest.fn(async (): Promise<any> => null);
+    const planCreate = jest.fn(async ({ data }: any) => ({ id: 'plan-1', ...data }));
+    const planUpdate = jest.fn(async ({ data }: any) => ({ id: 'plan-1', ...data }));
+    const planFindMany = jest.fn(async () => [
+      {
+        id: 'plan-1',
+        code: 'DAILY_BOOST',
+        name: 'Boost ya Siku',
+        description: 'Siku moja',
+        durationDays: 1,
+        priceTzs: 2000n,
+        boostMultiplier: 2,
+        isActive: true,
+        sortOrder: 1,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
     const tx = {
       platformServiceFeeConfig: { update },
       platformBoostConfig: {
@@ -240,13 +257,26 @@ describe('Marketplace growth: admin config', () => {
           weeklySponsorshipPriceTzs: 25000n,
         })),
       },
+      platformSponsorshipPlan: {
+        findFirst: planFindFirst,
+        create: planCreate,
+        update: planUpdate,
+      },
       securityAuditLog: { create: audit },
       businessProfile: { findUnique: jest.fn(async () => ({ accountStatus: 'ACTIVE', owner: { isActive: true } })) },
     };
-    const db = { runInTransaction: jest.fn(async (_level: string, cb: (t: any) => any) => cb(tx)) } as unknown as PrismaService;
-    return { service: new MonetizationService(db), update, audit };
+    const db = {
+      runInTransaction: jest.fn(async (_level: string, cb: (t: any) => any) => cb(tx)),
+      platformServiceFeeConfig: { findUniqueOrThrow: jest.fn(async () => ({ id: FEE_CONFIG_ID, feePerUnitTzs: 10n })) },
+      platformBoostConfig: { findUniqueOrThrow: jest.fn(async () => ({ id: 'boost-config', isSponsoredBoostEnabled: true })) },
+      platformSponsorshipPlan: { findMany: planFindMany },
+      merchantServiceFeeEntry: { aggregate: jest.fn(async () => ({ _sum: { totalFeeTzs: 0n }, _count: 0 })) },
+      merchantSponsorship: { findMany: jest.fn(async () => []) },
+    } as unknown as PrismaService;
+    return { service: new MonetizationService(db), update, audit, planFindFirst, planCreate, planUpdate, planFindMany };
   }
 
+describe('Marketplace growth: admin config', () => {
   it('toggles the fee engine and stores whole-TZS money as BigInt', async () => {
     const { service, update } = monetizationDb();
     await service.updateFees({ isEnabled: true, feePerUnitTzs: '1' }, ADMIN_ID);
@@ -266,6 +296,66 @@ describe('Marketplace growth: admin config', () => {
       startsAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
     }, ADMIN_ID)).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('Marketplace growth: prepared sponsorship plans', () => {
+  it('lets Super Admin save a plan with whole-TZS BigInt pricing and an audit trail', async () => {
+    const { service, planCreate, audit } = monetizationDb();
+
+    const result = await service.saveSponsorshipPlan({
+      code: 'week_plus',
+      name: ' Boost Wiki ',
+      description: ' Wiki nzima ',
+      durationDays: 7,
+      priceTzs: '15000',
+      boostMultiplier: 3,
+      isActive: true,
+      sortOrder: 2,
+    }, ADMIN_ID);
+
+    expect(result.id).toBe('plan-1');
+    expect(planCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        code: 'WEEK_PLUS',
+        name: 'Boost Wiki',
+        description: 'Wiki nzima',
+        durationDays: 7,
+        priceTzs: 15000n,
+        boostMultiplier: 3,
+        createdByAdminId: ADMIN_ID,
+      }),
+    }));
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventType: 'SPONSORSHIP_PLAN_SAVED',
+        details: expect.objectContaining({ code: 'WEEK_PLUS', priceTzs: '15000' }),
+      }),
+    }));
+  });
+
+  it('rejects a duplicate plan code', async () => {
+    const { service, planFindFirst } = monetizationDb();
+    planFindFirst.mockResolvedValueOnce({ id: 'another-plan', code: 'WEEK_PLUS' });
+
+    await expect(service.saveSponsorshipPlan({
+      code: 'WEEK_PLUS',
+      name: 'Boost Wiki',
+      durationDays: 7,
+      priceTzs: '15000',
+      boostMultiplier: 3,
+    }, ADMIN_ID)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('exposes prepared plans in the Merchant monetization summary', async () => {
+    const { service, planFindMany } = monetizationDb();
+
+    const summary = await service.summary(SELLER_ID);
+
+    expect(summary.plans).toEqual([expect.objectContaining({ code: 'DAILY_BOOST', priceTzs: 2000n })]);
+    expect(planFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    }));
   });
 });
 

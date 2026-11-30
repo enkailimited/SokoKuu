@@ -277,6 +277,23 @@ model PlatformBoostConfig {
   @@map("platform_boost_configs")
 }
 
+model PlatformSponsorshipPlan {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code String @unique @db.VarChar(32)
+  name String @db.VarChar(120)
+  description String? @db.VarChar(240)
+  durationDays Int @default(1) @map("duration_days")
+  priceTzs BigInt @map("price_tzs")
+  boostMultiplier Int @default(2) @map("boost_multiplier")
+  isActive Boolean @default(true) @map("is_active")
+  sortOrder Int @default(0) @map("sort_order")
+  createdByAdminId String? @map("created_by_admin_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  @@index([isActive, sortOrder])
+  @@map("platform_sponsorship_plans")
+}
+
 model MerchantSponsorship {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   businessProfileId String @map("business_profile_id") @db.Uuid

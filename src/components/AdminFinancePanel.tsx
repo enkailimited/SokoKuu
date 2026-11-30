@@ -74,15 +74,6 @@ export function AdminFinancePanel({ locale = 'sw' }: { locale?: Locale }) {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [credit, setCredit] = useState({ businessProfileId: '', amountTzs: '1000', reason: '' });
-  const [draft, setDraft] = useState({
-    sponsorshipId: '',
-    businessProfileId: '',
-    tierCode: 'DAILY_BOOST',
-    amountPaidTzs: '',
-    boostMultiplier: 2,
-    startsAt: '',
-    expiresAt: '',
-  });
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
 
@@ -298,7 +289,7 @@ export function AdminFinancePanel({ locale = 'sw' }: { locale?: Locale }) {
             <h3 className="font-bold">
               {sw ? 'Usimamizi wa Mapato' : 'Revenue management'}
             </h3>
-            <div className="mt-3 grid gap-4 lg:grid-cols-2">
+            <div className="mt-3">
               <form
                 className="space-y-2 rounded-lg border border-slate-200 p-3"
                 onSubmit={(event) => {
@@ -356,102 +347,6 @@ export function AdminFinancePanel({ locale = 'sw' }: { locale?: Locale }) {
                     : sw ? 'Ongeza Salio' : 'Credit Wallet'}
                 </button>
               </form>
-
-              <form
-                className="space-y-2 rounded-lg border border-slate-200 p-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void run('sponsorship', () =>
-                    SokoApiClient.post('/admin/monetization/sponsorships', {
-                      ...draft,
-                      sponsorshipId: draft.sponsorshipId || undefined,
-                      startsAt: new Date(draft.startsAt).toISOString(),
-                      expiresAt: new Date(draft.expiresAt).toISOString(),
-                      status: 'ACTIVE',
-                    }),
-                  );
-                }}
-              >
-                <h4 className="text-sm font-semibold">
-                  {sw ? 'Thibitisha malipo na washa Boost' : 'Confirm payment & activate Boost'}
-                </h4>
-                <select
-                  aria-label={sw ? 'Mfanyabiashara' : 'Merchant'}
-                  className={input}
-                  required
-                  value={draft.businessProfileId}
-                  onChange={(event) => setDraft({ ...draft, businessProfileId: event.target.value })}
-                >
-                  <option value="">{sw ? 'Chagua Mfanyabiashara' : 'Select Merchant'}</option>
-                  {overview.merchants.map((merchant) => (
-                    <option key={merchant.id} value={merchant.id}>
-                      {merchant.businessName}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label={sw ? 'Kifurushi' : 'Package'}
-                  className={input}
-                  value={draft.tierCode}
-                  onChange={(event) => setDraft({ ...draft, tierCode: event.target.value })}
-                >
-                  {['DAILY_BOOST', 'WEEKLY_BOOST', 'CUSTOM'].map((tier) => (
-                    <option key={tier}>{tier}</option>
-                  ))}
-                </select>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <label>
-                    {sw ? 'Malipo yaliyothibitishwa (TZS)' : 'Verified payment (TZS)'}
-                    <input
-                      required
-                      className={input}
-                      pattern="[0-9]{1,12}"
-                      value={draft.amountPaidTzs}
-                      onChange={(event) => setDraft({ ...draft, amountPaidTzs: event.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {sw ? 'Nguvu ya Boost' : 'Boost multiplier'}
-                    <input
-                      className={input}
-                      required
-                      type="number"
-                      min="1"
-                      max="100"
-                      step="1"
-                      value={draft.boostMultiplier}
-                      onChange={(event) =>
-                        setDraft({ ...draft, boostMultiplier: Number(event.target.value) })
-                      }
-                    />
-                  </label>
-                  <label>
-                    {sw ? 'Mwanzo' : 'Starts'}
-                    <input
-                      className={input}
-                      required
-                      type="datetime-local"
-                      value={draft.startsAt}
-                      onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {sw ? 'Mwisho' : 'Expires'}
-                    <input
-                      className={input}
-                      required
-                      type="datetime-local"
-                      value={draft.expiresAt}
-                      onChange={(event) => setDraft({ ...draft, expiresAt: event.target.value })}
-                    />
-                  </label>
-                </div>
-                <button className={button} disabled={busy.sponsorship}>
-                  {busy.sponsorship
-                    ? sw ? 'Inawasha…' : 'Activating…'
-                    : sw ? 'Washa Boost' : 'Activate Boost'}
-                </button>
-              </form>
             </div>
 
             {sponsors.length > 0 && (
@@ -474,35 +369,6 @@ export function AdminFinancePanel({ locale = 'sw' }: { locale?: Locale }) {
                         <td className="py-1.5">{tzs(sponsor.amountPaidTzs)}</td>
                         <td className="py-1.5">{sponsor.status}</td>
                         <td className="py-1.5 text-right">
-                          {sponsor.status === 'PENDING_PAYMENT' && (
-                            <button
-                              type="button"
-                              className="font-semibold text-emerald-700"
-                              onClick={() => {
-                                setDraft({
-                                  sponsorshipId: sponsor.id,
-                                  businessProfileId: sponsor.businessProfileId,
-                                  tierCode: sponsor.tierCode,
-                                  amountPaidTzs: '',
-                                  boostMultiplier: sponsor.boostMultiplier,
-                                  startsAt: new Date().toISOString().slice(0, 16),
-                                  expiresAt: new Date(
-                                    Date.now() +
-                                      (sponsor.tierCode === 'WEEKLY_BOOST' ? 7 : 1) * 86400000,
-                                  )
-                                    .toISOString()
-                                    .slice(0, 16),
-                                });
-                                setNotice(
-                                  sw
-                                    ? 'Jaza malipo na tarehe kwenye fomu ya Boost.'
-                                    : 'Complete payment and dates in the Boost form.',
-                                );
-                              }}
-                            >
-                              {sw ? 'Thibitisha' : 'Review payment'}
-                            </button>
-                          )}
                           {sponsor.status === 'ACTIVE' && (
                             <button
                               type="button"

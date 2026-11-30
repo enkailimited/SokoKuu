@@ -17,6 +17,7 @@ import {
   isSokoNetworkError,
 } from '../services/sokoApiClient';
 import { BackendOfflineBanner, EmptyStateCard } from './DatabaseStateBanner';
+import { MerchantMonetizationPanel } from './MerchantMonetizationPanel';
 
 interface DashboardOrderRow {
   orderId: string;
@@ -540,6 +541,13 @@ export function MerchantDashboardView({
           })}
         </div>
       </section>
+
+      {/* SPONSORED BOOST AD: Admin-prepared plans the Merchant can choose and pay for */}
+      <MerchantMonetizationPanel
+        locale={locale}
+        role={profile.role}
+        phone={profile.phone}
+      />
 
       {/* WIREFRAME SECTION 3: RECENTLY ORDERS */}
       <section className="space-y-3" aria-labelledby="recent-orders-heading">
