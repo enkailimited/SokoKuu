@@ -1344,17 +1344,21 @@ model UserNotification {
 // ------------------------------------------------------------------------------
 
 model DeliveryZone {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code            String   @unique @db.VarChar(64)
-  name            String   @db.VarChar(140)
-  region          String   @default("Dar es Salaam") @db.VarChar(120)
-  centerLatitude  Float    @map("center_latitude")
-  centerLongitude Float    @map("center_longitude")
-  radiusKm        Float    @default(5.0) @map("radius_km")
-  coveredWards    String[] @default([]) @map("covered_wards")
-  isActive        Boolean  @default(true) @map("is_active")
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code              String   @unique @db.VarChar(64)
+  name              String   @db.VarChar(140)
+  country           String   @default("Tanzania") @db.VarChar(60)
+  region            String   @default("Dar es Salaam") @db.VarChar(120)
+  district          String?  @db.VarChar(120)
+  centerLatitude    Float    @map("center_latitude")
+  centerLongitude   Float    @map("center_longitude")
+  radiusKm          Float    @default(5.0) @map("radius_km")
+  coveredWards      String[] @default([]) @map("covered_wards")
+  coveredStreets    String[] @default([]) @map("covered_streets")
+  geoEstimateSource String   @default("MANUAL") @map("geo_estimate_source") @db.VarChar(24)
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   merchantProfiles  BusinessProfile[]
   savedLocations    UserSavedLocation[]

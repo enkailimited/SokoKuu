@@ -1,6 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Locale } from '../data/i18n';
 import { SokoApiClient } from '../services/sokoApiClient';
+import {
+  estimateTanzaniaZoneGeometry,
+  getTanzaniaDistricts,
+  getTanzaniaRegions,
+  getTanzaniaStreets,
+  getTanzaniaWards,
+  type TzDistrict,
+  type TzRegion,
+  type TzStreet,
+  type TzWard,
+} from '../services/tanzaniaLocations';
 import {
   growthButton as button,
   growthCard as card,
@@ -13,33 +24,67 @@ type ZoneDraft = {
   id?: string;
   code: string;
   name: string;
+  country: 'Tanzania';
   region: string;
+  regionSlug: string;
+  district: string;
+  districtSlug: string;
+  wardNames: string[];
+  wardSlugs: string[];
+  street: string;
   centerLatitude: string;
   centerLongitude: string;
   radiusKm: string;
-  coveredWards: string;
+  geoEstimateSource: 'MANUAL' | 'TANZANIA_LOOKUP';
   isActive: boolean;
 };
 
 const EMPTY_DRAFT: ZoneDraft = {
   code: '',
   name: '',
-  region: 'Dar es Salaam',
-  centerLatitude: '-6.82',
-  centerLongitude: '39.28',
+  country: 'Tanzania',
+  region: '',
+  regionSlug: '',
+  district: '',
+  districtSlug: '',
+  wardNames: [],
+  wardSlugs: [],
+  street: '',
+  centerLatitude: '-6.7924',
+  centerLongitude: '39.2083',
   radiusKm: '5',
-  coveredWards: '',
+  geoEstimateSource: 'TANZANIA_LOOKUP',
   isActive: true,
 };
+
+const checkClass =
+  'w-full min-h-[44px] px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:border-emerald-600 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500';
 
 export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) {
   const sw = locale === 'sw';
   const [zones, setZones] = useState<DeliveryZone[]>([]);
   const [draft, setDraft] = useState<ZoneDraft>(EMPTY_DRAFT);
-  const [resolve, setResolve] = useState({ latitude: '', longitude: '', ward: '' });
+  const [regions, setRegions] = useState<TzRegion[]>([]);
+  const [districts, setDistricts] = useState<TzDistrict[]>([]);
+  const [wards, setWards] = useState<TzWard[]>([]);
+  const [streets, setStreets] = useState<TzStreet[]>([]);
+  const [wardFilter, setWardFilter] = useState('');
+  const [locationLoading, setLocationLoading] = useState(true);
+  const [resolveInput, setResolveInput] = useState({
+    latitude: '',
+    longitude: '',
+    ward: '',
+    district: '',
+  });
   const [resolved, setResolved] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+
+  const primaryWardSlug = draft.wardSlugs[0] ?? '';
+  const visibleWards = useMemo(() => {
+    const needle = wardFilter.trim().toLowerCase();
+    return needle ? wards.filter((ward) => ward.name.toLowerCase().includes(needle)) : wards;
+  }, [wards, wardFilter]);
 
   async function load() {
     const list = await SokoApiClient.get<DeliveryZone[]>('/admin/delivery-zones');
@@ -48,7 +93,79 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
 
   useEffect(() => {
     void load().catch((error: unknown) => setNotice(growthError(error)));
+    getTanzaniaRegions()
+      .then(setRegions)
+      .catch(() => setNotice(sw ? 'Orodha ya mikoa haipatikani.' : 'Region list unavailable.'))
+      .finally(() => setLocationLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!draft.regionSlug) {
+      setDistricts([]);
+      return;
+    }
+    let active = true;
+    getTanzaniaDistricts(draft.regionSlug)
+      .then((rows) => active && setDistricts(rows))
+      .catch(() => active && setNotice(sw ? 'Orodha ya wilaya haipatikani.' : 'District list unavailable.'));
+    return () => {
+      active = false;
+    };
+  }, [draft.regionSlug, sw]);
+
+  useEffect(() => {
+    if (!draft.regionSlug || !draft.districtSlug) {
+      setWards([]);
+      return;
+    }
+    let active = true;
+    getTanzaniaWards(draft.regionSlug, draft.districtSlug)
+      .then((rows) => active && setWards(rows))
+      .catch(() => active && setNotice(sw ? 'Orodha ya kata haipatikani.' : 'Ward list unavailable.'));
+    return () => {
+      active = false;
+    };
+  }, [draft.regionSlug, draft.districtSlug, sw]);
+
+  useEffect(() => {
+    if (!draft.regionSlug || !draft.districtSlug || !primaryWardSlug) {
+      setStreets([]);
+      return;
+    }
+    let active = true;
+    getTanzaniaStreets(draft.regionSlug, draft.districtSlug, primaryWardSlug)
+      .then((rows) => active && setStreets(rows))
+      .catch(() => active && setNotice(sw ? 'Orodha ya mitaa haipatikani.' : 'Street list unavailable.'));
+    return () => {
+      active = false;
+    };
+  }, [draft.regionSlug, draft.districtSlug, primaryWardSlug, sw]);
+
+  useEffect(() => {
+    if (draft.geoEstimateSource !== 'TANZANIA_LOOKUP') return;
+    const selectedWards = draft.wardSlugs
+      .map((slug) => wards.find((ward) => ward.slug === slug))
+      .filter((ward): ward is TzWard => Boolean(ward));
+    const street = streets.find((row) => row.name === draft.street) ?? null;
+    const estimate = estimateTanzaniaZoneGeometry({
+      regionSlug: draft.regionSlug,
+      districtSlug: draft.districtSlug,
+      wards: selectedWards,
+      street,
+    });
+    if (!estimate) return;
+    setDraft((current) =>
+      current.geoEstimateSource !== 'TANZANIA_LOOKUP'
+        ? current
+        : {
+            ...current,
+            centerLatitude: String(estimate.latitude),
+            centerLongitude: String(estimate.longitude),
+            radiusKm: String(estimate.radiusKm),
+          },
+    );
+  }, [draft.regionSlug, draft.districtSlug, draft.wardSlugs, draft.street, draft.geoEstimateSource, wards, streets]);
 
   async function run(task: () => Promise<unknown>, success?: string) {
     setBusy(true);
@@ -64,18 +181,37 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
     }
   }
 
-  function edit(zone: DeliveryZone) {
+  async function edit(zone: DeliveryZone) {
+    const region = regions.find((row) => row.name === zone.region);
+    const regionSlug = region?.slug ?? '';
+    const districtRows = regionSlug ? await getTanzaniaDistricts(regionSlug) : [];
+    const district = districtRows.find((row) => row.name === zone.district);
+    const districtSlug = district?.slug ?? '';
+    const wardRows =
+      regionSlug && districtSlug ? await getTanzaniaWards(regionSlug, districtSlug) : [];
+    const selectedWards = zone.coveredWards
+      .map((name) => wardRows.find((row) => row.name === name))
+      .filter((ward): ward is TzWard => Boolean(ward));
+
     setDraft({
       id: zone.id,
       code: zone.code,
       name: zone.name,
+      country: 'Tanzania',
       region: zone.region,
+      regionSlug,
+      district: zone.district ?? '',
+      districtSlug,
+      wardNames: selectedWards.map((ward) => ward.name),
+      wardSlugs: selectedWards.map((ward) => ward.slug),
+      street: zone.coveredStreets[0] ?? '',
       centerLatitude: String(zone.centerLatitude),
       centerLongitude: String(zone.centerLongitude),
       radiusKm: String(zone.radiusKm),
-      coveredWards: zone.coveredWards.join(', '),
+      geoEstimateSource: zone.geoEstimateSource ?? 'MANUAL',
       isActive: zone.isActive,
     });
+    setWardFilter('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -83,16 +219,36 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
     return {
       ...(draft.id ? {} : { code: draft.code.trim().toUpperCase() }),
       name: draft.name.trim(),
-      region: draft.region.trim(),
+      country: 'Tanzania',
+      region: draft.region,
+      district: draft.district || null,
       centerLatitude: Number(draft.centerLatitude),
       centerLongitude: Number(draft.centerLongitude),
       radiusKm: Number(draft.radiusKm),
-      coveredWards: draft.coveredWards
-        .split(',')
-        .map((ward) => ward.trim())
-        .filter(Boolean),
+      coveredWards: draft.wardNames,
+      coveredStreets: draft.street ? [draft.street.trim()] : [],
+      geoEstimateSource: draft.geoEstimateSource,
       isActive: draft.isActive,
     };
+  }
+
+  function toggleWard(ward: TzWard) {
+    setDraft((current) => {
+      const selected = current.wardSlugs.includes(ward.slug);
+      const wardSlugs = selected
+        ? current.wardSlugs.filter((slug) => slug !== ward.slug)
+        : [...current.wardSlugs, ward.slug];
+      const wardNames = wardSlugs
+        .map((slug) => wards.find((row) => row.slug === slug)?.name)
+        .filter((name): name is string => Boolean(name));
+      return {
+        ...current,
+        wardSlugs,
+        wardNames,
+        street: wardSlugs[0] === current.wardSlugs[0] ? current.street : '',
+        geoEstimateSource: 'TANZANIA_LOOKUP',
+      };
+    });
   }
 
   return (
@@ -126,37 +282,180 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
             ? sw ? 'Hariri Kanda' : 'Edit Zone'
             : sw ? 'Unda Kanda Mpya' : 'Create New Zone'}
         </h3>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            {sw ? 'Kodi (ZONE_…)' : 'Code (ZONE_…)'}
+            <input
+              className={input}
+              required
+              disabled={Boolean(draft.id)}
+              pattern="ZONE_[A-Z0-9_]+"
+              placeholder="ZONE_KIVULE"
+              value={draft.code}
+              onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })}
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Jina la Kanda' : 'Zone name'}
+            <input
+              className={input}
+              required
+              maxLength={140}
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
+          </label>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            {sw ? 'Nchi' : 'Country'}
+            <input className={input} readOnly value="Tanzania" aria-label={sw ? 'Nchi' : 'Country'} />
+          </label>
+          <label className="block">
+            {sw ? 'Mkoa' : 'Region'}
+            <select
+              className={checkClass}
+              required
+              disabled={locationLoading}
+              value={draft.region}
+              onChange={(e) => {
+                const region = regions.find((row) => row.name === e.target.value);
+                setDraft({
+                  ...draft,
+                  region: e.target.value,
+                  regionSlug: region?.slug ?? '',
+                  district: '',
+                  districtSlug: '',
+                  wardNames: [],
+                  wardSlugs: [],
+                  street: '',
+                  geoEstimateSource: 'TANZANIA_LOOKUP',
+                });
+              }}
+            >
+              <option value="">
+                {locationLoading
+                  ? sw ? 'Inapakia mikoa...' : 'Loading regions...'
+                  : sw ? 'Chagua mkoa' : 'Select region'}
+              </option>
+              {regions.map((region) => (
+                <option key={region.slug} value={region.name}>
+                  {region.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block sm:col-span-2">
+            {sw ? 'Wilaya' : 'District'}
+            <select
+              className={checkClass}
+              required
+              disabled={!draft.regionSlug}
+              value={draft.district}
+              onChange={(e) => {
+                const district = districts.find((row) => row.name === e.target.value);
+                setDraft({
+                  ...draft,
+                  district: e.target.value,
+                  districtSlug: district?.slug ?? '',
+                  wardNames: [],
+                  wardSlugs: [],
+                  street: '',
+                  geoEstimateSource: 'TANZANIA_LOOKUP',
+                });
+              }}
+            >
+              <option value="">
+                {!draft.regionSlug
+                  ? sw ? 'Chagua mkoa kwanza' : 'Select a region first'
+                  : sw ? 'Chagua wilaya' : 'Select district'}
+              </option>
+              {districts.map((district) => (
+                <option key={district.slug} value={district.name}>
+                  {district.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-700">
+              {sw
+                ? 'Kata / Ward (chagua moja au zaidi)'
+                : 'Wards (select one or more)'}
+            </span>
+            <input
+              className={checkClass}
+              placeholder={sw ? 'Tafuta kata...' : 'Search wards...'}
+              value={wardFilter}
+              disabled={!draft.districtSlug}
+              onChange={(e) => setWardFilter(e.target.value)}
+            />
+          </div>
+          <div className="max-h-56 overflow-y-auto rounded-md border border-slate-200 p-2">
+            {!draft.districtSlug && (
+              <p className="p-2 text-xs text-slate-500">
+                {sw ? 'Chagua wilaya kwanza.' : 'Select a district first.'}
+              </p>
+            )}
+            {draft.districtSlug && visibleWards.length === 0 && (
+              <p className="p-2 text-xs text-slate-500">
+                {sw ? 'Hakuna kata inayolingana.' : 'No matching wards.'}
+              </p>
+            )}
+            {visibleWards.map((ward) => (
+              <label
+                key={ward.slug}
+                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-emerald-50"
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.wardSlugs.includes(ward.slug)}
+                  onChange={() => toggleWard(ward)}
+                />
+                <span>
+                  {ward.name}
+                  {ward.postcode ? (
+                    <span className="ml-2 text-xs text-slate-500">{ward.postcode}</span>
+                  ) : null}
+                </span>
+              </label>
+            ))}
+          </div>
+          {draft.wardNames.length > 0 && (
+            <p className="text-xs text-emerald-700">
+              {sw ? 'Kata zilizochaguliwa' : 'Selected wards'}: {draft.wardNames.join(', ')}
+            </p>
+          )}
+        </div>
+
         <label className="block">
-          {sw ? 'Kodi (ZONE_…)' : 'Code (ZONE_…)'}
-          <input
-            className={input}
-            required
-            disabled={Boolean(draft.id)}
-            pattern="ZONE_[A-Z0-9_]+"
-            placeholder="ZONE_KIVULE"
-            value={draft.code}
-            onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })}
-          />
+          {sw ? 'Mtaa / Street (hiari, kata ya kwanza)' : 'Street (optional, from the first ward)'}
+          <select
+            className={checkClass}
+            disabled={!primaryWardSlug}
+            value={draft.street}
+            onChange={(e) =>
+              setDraft({ ...draft, street: e.target.value, geoEstimateSource: 'TANZANIA_LOOKUP' })
+            }
+          >
+            <option value="">
+              {!primaryWardSlug
+                ? sw ? 'Chagua kata kwanza' : 'Select a ward first'
+                : sw ? 'Chagua mtaa (hiari)' : 'Select street (optional)'}
+            </option>
+            {streets.map((street) => (
+              <option key={`${street.name}-${street.postcode}`} value={street.name}>
+                {street.name} · {street.postcode}
+              </option>
+            ))}
+          </select>
         </label>
-        <label className="block">
-          {sw ? 'Jina la Kanda' : 'Zone name'}
-          <input
-            className={input}
-            required
-            maxLength={140}
-            value={draft.name}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-        </label>
-        <label className="block">
-          {sw ? 'Mkoa' : 'Region'}
-          <input
-            className={input}
-            maxLength={120}
-            value={draft.region}
-            onChange={(e) => setDraft({ ...draft, region: e.target.value })}
-          />
-        </label>
+
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">
             {sw ? 'Kitovu · Latitude' : 'Center · Latitude'}
@@ -168,7 +467,13 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
               max={90}
               step="0.000001"
               value={draft.centerLatitude}
-              onChange={(e) => setDraft({ ...draft, centerLatitude: e.target.value })}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  centerLatitude: e.target.value,
+                  geoEstimateSource: 'MANUAL',
+                })
+              }
             />
           </label>
           <label className="block">
@@ -181,7 +486,13 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
               max={180}
               step="0.000001"
               value={draft.centerLongitude}
-              onChange={(e) => setDraft({ ...draft, centerLongitude: e.target.value })}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  centerLongitude: e.target.value,
+                  geoEstimateSource: 'MANUAL',
+                })
+              }
             />
           </label>
           <label className="block">
@@ -194,19 +505,21 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
               max={100}
               step="0.1"
               value={draft.radiusKm}
-              onChange={(e) => setDraft({ ...draft, radiusKm: e.target.value })}
+              onChange={(e) =>
+                setDraft({ ...draft, radiusKm: e.target.value, geoEstimateSource: 'MANUAL' })
+              }
             />
           </label>
         </div>
-        <label className="block">
-          {sw ? 'Wards zilizofunikwa (zikitenganishwa na koma)' : 'Covered wards (comma-separated)'}
-          <input
-            className={input}
-            value={draft.coveredWards}
-            placeholder="Kivule, Kipawa, Ilala"
-            onChange={(e) => setDraft({ ...draft, coveredWards: e.target.value })}
-          />
-        </label>
+
+        {draft.geoEstimateSource === 'TANZANIA_LOOKUP' && (
+          <p className="rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">
+            {sw
+              ? 'Makadirio ya kijiografia kutoka kata na mtaa rasmi. Oda za mteja zitalinganishwa na kitovu hiki na kipenyo ili kuingia kwenye batch ya kanda.'
+              : 'Geographic estimate from the official ward/street list. Customer coordinates are matched to this centre and radius when entering a zone batch.'}
+          </p>
+        )}
+
         <label className="flex gap-3">
           <input
             type="checkbox"
@@ -216,8 +529,9 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
           />
           {sw ? 'Kanda inatumika' : 'Zone is active'}
         </label>
+
         <div className="flex gap-3">
-          <button className={button} disabled={busy}>
+          <button className={button} disabled={busy || draft.wardNames.length === 0}>
             {sw ? 'Hifadhi Kanda' : 'Save Zone'}
           </button>
           {draft.id && (
@@ -236,15 +550,15 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
         <h3 className="font-bold">
           {sw ? 'Jaribu Kutatua Eneo' : 'Test Zone Resolution'}
         </h3>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-4">
           <label className="block">
             {sw ? 'Latitude' : 'Latitude'}
             <input
               className={input}
               type="number"
               step="0.000001"
-              value={resolve.latitude}
-              onChange={(e) => setResolve({ ...resolve, latitude: e.target.value })}
+              value={resolveInput.latitude}
+              onChange={(e) => setResolveInput({ ...resolveInput, latitude: e.target.value })}
             />
           </label>
           <label className="block">
@@ -253,16 +567,24 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
               className={input}
               type="number"
               step="0.000001"
-              value={resolve.longitude}
-              onChange={(e) => setResolve({ ...resolve, longitude: e.target.value })}
+              value={resolveInput.longitude}
+              onChange={(e) => setResolveInput({ ...resolveInput, longitude: e.target.value })}
             />
           </label>
           <label className="block">
             {sw ? 'Ward' : 'Ward'}
             <input
               className={input}
-              value={resolve.ward}
-              onChange={(e) => setResolve({ ...resolve, ward: e.target.value })}
+              value={resolveInput.ward}
+              onChange={(e) => setResolveInput({ ...resolveInput, ward: e.target.value })}
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Wilaya' : 'District'}
+            <input
+              className={input}
+              value={resolveInput.district}
+              onChange={(e) => setResolveInput({ ...resolveInput, district: e.target.value })}
             />
           </label>
         </div>
@@ -271,9 +593,10 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
           onClick={() =>
             void run(async () => {
               const params = new URLSearchParams({
-                latitude: resolve.latitude,
-                longitude: resolve.longitude,
-                ward: resolve.ward,
+                latitude: resolveInput.latitude,
+                longitude: resolveInput.longitude,
+                ward: resolveInput.ward,
+                district: resolveInput.district,
               });
               setResolved(
                 await SokoApiClient.get(`/admin/delivery-zones/resolve?${params.toString()}`),
@@ -300,8 +623,8 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
               <tr>
                 <th>{sw ? 'Kodi' : 'Code'}</th>
                 <th>{sw ? 'Jina' : 'Name'}</th>
-                <th>{sw ? 'Wards' : 'Wards'}</th>
-                <th>{sw ? 'Kipenyo' : 'Radius'}</th>
+                <th>{sw ? 'Kata / Mtaa' : 'Wards / Street'}</th>
+                <th>{sw ? 'Eneo' : 'Coverage'}</th>
                 <th>{sw ? 'Hali' : 'Status'}</th>
                 <th />
               </tr>
@@ -312,16 +635,28 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                   <td className="font-mono text-xs">{zone.code}</td>
                   <td>
                     {zone.name}
-                    <p className="text-xs text-slate-500">{zone.region}</p>
+                    <p className="text-xs text-slate-500">
+                      {zone.region}
+                      {zone.district ? ` · ${zone.district}` : ''}
+                    </p>
                   </td>
-                  <td className="text-xs">{zone.coveredWards.join(', ') || '—'}</td>
-                  <td>{zone.radiusKm} km</td>
+                  <td className="text-xs">
+                    {zone.coveredWards.join(', ') || '—'}
+                    {zone.coveredStreets.length > 0 ? (
+                      <p className="text-slate-500">{zone.coveredStreets.join(', ')}</p>
+                    ) : null}
+                  </td>
+                  <td className="text-xs">
+                    {zone.centerLatitude.toFixed(4)}, {zone.centerLongitude.toFixed(4)}
+                    <p className="text-slate-500">{zone.radiusKm} km</p>
+                  </td>
                   <td>{zone.isActive ? (sw ? 'Inatumika' : 'Active') : (sw ? 'Imezimwa' : 'Inactive')}</td>
                   <td className="space-x-2">
                     <button
                       type="button"
                       className="text-xs font-semibold text-emerald-700"
-                      onClick={() => edit(zone)}
+                      disabled={busy}
+                      onClick={() => void edit(zone)}
                     >
                       {sw ? 'Hariri' : 'Edit'}
                     </button>

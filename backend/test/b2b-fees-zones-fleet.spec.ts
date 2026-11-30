@@ -204,6 +204,8 @@ describe('Super Admin delivery-zone resolution', () => {
       id: 'zone-1',
       code: 'ZONE_KIVULE',
       name: 'Kanda ya Kivule',
+      country: 'Tanzania',
+      district: 'Ilala',
       radiusKm: 5,
       centerLatitude: -6.86,
       centerLongitude: 39.245,
@@ -213,6 +215,8 @@ describe('Super Admin delivery-zone resolution', () => {
       id: 'zone-2',
       code: 'ZONE_ILALA',
       name: 'Kanda ya Ilala',
+      country: 'Tanzania',
+      district: 'Ilala',
       radiusKm: 5,
       centerLatitude: -6.82,
       centerLongitude: 39.28,
@@ -228,6 +232,38 @@ describe('Super Admin delivery-zone resolution', () => {
       ward: 'Kivule',
     });
     expect(resolved).toEqual(expect.objectContaining({ id: 'zone-1', matchedBy: 'WARD' }));
+  });
+
+  it('uses the district to disambiguate wards with the same name', async () => {
+    const duplicateWardZones = [
+      zones[0],
+      {
+        ...zones[0],
+        id: 'zone-3',
+        code: 'ZONE_KIVULE_KIBAHA',
+        name: 'Kanda ya Kivule Kibaha',
+        district: 'Kibaha',
+        centerLatitude: -6.78,
+        centerLongitude: 38.98,
+      },
+    ];
+    const db = { deliveryZone: { findMany: jest.fn(async () => duplicateWardZones) } } as any;
+
+    const dar = await resolveDeliveryZone(db, {
+      latitude: -6.78,
+      longitude: 38.98,
+      ward: 'Kivule',
+      district: 'Ilala',
+    });
+    expect(dar).toEqual(expect.objectContaining({ id: 'zone-1', matchedBy: 'WARD' }));
+
+    const kibaha = await resolveDeliveryZone(db, {
+      latitude: -6.86,
+      longitude: 39.245,
+      ward: 'Kivule',
+      district: 'Kibaha',
+    });
+    expect(kibaha).toEqual(expect.objectContaining({ id: 'zone-3', matchedBy: 'WARD' }));
   });
 
   it('uses nearest covered zone when no ward is supplied and ignores zones outside radius', async () => {

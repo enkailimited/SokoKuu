@@ -35,8 +35,9 @@ export class DeliveryZonesController {
     @Query('latitude', ParseFloatPipe) latitude: number,
     @Query('longitude', ParseFloatPipe) longitude: number,
     @Query('ward', new DefaultValuePipe('')) ward: string,
+    @Query('district', new DefaultValuePipe('')) district: string,
   ) {
-    return this.service.resolve(latitude, longitude, ward);
+    return this.service.resolve(latitude, longitude, ward, district);
   }
 
   @Post()

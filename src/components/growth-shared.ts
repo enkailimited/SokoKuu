@@ -70,11 +70,15 @@ export interface DeliveryZone {
   id: string;
   code: string;
   name: string;
+  country: string;
   region: string;
+  district: string | null;
   centerLatitude: number;
   centerLongitude: number;
   radiusKm: number;
   coveredWards: string[];
+  coveredStreets: string[];
+  geoEstimateSource: 'MANUAL' | 'TANZANIA_LOOKUP';
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
