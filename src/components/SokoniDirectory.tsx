@@ -384,7 +384,7 @@ export function SokoniDirectory({ locale = 'en' }: { locale?: Locale }) {
               locale={locale}
               titleSw="Hakuna rekodi bado"
               titleEn="No wholesale merchants found yet"
-              descriptionSw="Hakuna mfanyabiashara wa jumla aliyepatikana kwenye PostgreSQL kwa sasa."
+              descriptionSw="Hakuna mfanyabiashara wa jumla aliyepatikana kwa sasa."
               descriptionEn="Seed or approve a Wholesale Hub / Hybrid Store merchant in the backend."
             />
           ) : (

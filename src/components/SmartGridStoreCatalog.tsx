@@ -404,8 +404,8 @@ export function SmartGridStoreCatalog({
           locale={locale}
           titleSw="Hakuna rekodi bado"
           titleEn="No records yet"
-          descriptionSw="Hakuna bidhaa za duka hili katika PostgreSQL bado."
-          descriptionEn="No catalog items found in PostgreSQL for this store."
+          descriptionSw="Hakuna bidhaa za duka hili bado."
+          descriptionEn="No catalog items found for this store."
         />
       ) : (
         <div className="grid grid-cols-2 gap-3">

@@ -470,8 +470,8 @@ export function ManagedOrderInterceptorPanel({ locale = 'en' }: { locale?: Local
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
               {isSw
-                ? 'Rekodi halisi za PostgreSQL zinazofuatilia njia za oda za Helpdesk Kuu dhidi ya Muuzaji.'
-                : 'Live PostgreSQL traces tracking routing between corporate Helpdesk queue and direct Merchant terminals.'}
+                ? 'Rekodi halisi zinazofuatilia njia za oda za Helpdesk Kuu dhidi ya Muuzaji.'
+                : 'Live traces tracking routing between corporate Helpdesk queue and direct Merchant terminals.'}
             </p>
           </div>
 

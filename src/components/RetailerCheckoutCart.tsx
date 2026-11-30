@@ -348,8 +348,8 @@ export function RetailerCheckoutCart({
               locale={locale}
               titleSw="Hakuna bidhaa zilizopatikana"
               titleEn="No catalog items available"
-              descriptionSw="Hakuna bidhaa zinazouzwa kwa mfanyabiashara aliyechaguliwa kwenye PostgreSQL."
-              descriptionEn="No active PostgreSQL products found for the selected Merchant."
+              descriptionSw="Hakuna bidhaa zinazouzwa kwa mfanyabiashara aliyechaguliwa."
+              descriptionEn="No active products found for the selected Merchant."
             />
           </div>
         ) : (

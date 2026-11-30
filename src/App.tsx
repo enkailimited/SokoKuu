@@ -33,7 +33,7 @@ import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
 import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
 import { ProfileEditView, SettingsView } from './components/AccountPages';
 import { BackendOfflineBanner } from './components/DatabaseStateBanner';
-import { OfflineIndicator } from './components/OfflineIndicator';
+
 import {
   SokoFloatingBottomNav,
   type FloatingBottomNavTab,
@@ -894,7 +894,6 @@ function SinglePlatformShell() {
       )}
 
       {activePage === 'DASHBOARD' && !isMerchantRole && <DashboardOnlineBadge />}
-      <OfflineIndicator locale={locale} />
     </div>
   );
 }

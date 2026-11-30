@@ -775,7 +775,7 @@ export function SuperAdminDashboardLayout({
       labelSw: 'Vipimo vya Mfumo',
       labelEn: 'System Metrics',
       metaSw: 'Live DB Telemetry',
-      metaEn: 'Live PostgreSQL Counts',
+      metaEn: 'Live Counts',
       icon: Activity,
     },
     {
@@ -1213,8 +1213,8 @@ export function SuperAdminDashboardLayout({
                 locale={locale}
                 titleSw="Hakuna bidhaa kwenye Global Catalog"
                 titleEn="No catalog items yet"
-                descriptionSw="Ongeza bidhaa kuu au hakikisha hifadhidata ya PostgreSQL ina rekodi."
-                descriptionEn="Add a canonical SKU or check PostgreSQL catalog records."
+                descriptionSw="Ongeza bidhaa kuu au hakikisha hifadhidata ina rekodi."
+                descriptionEn="Add a canonical SKU or check catalog records."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -1340,8 +1340,8 @@ export function SuperAdminDashboardLayout({
                 locale={locale}
                 titleSw="Hakuna kategoria bado"
                 titleEn="No categories registered yet"
-                descriptionSw="Sajili kategoria ya ImageKit kuhifadhi bidhaa kwenye PostgreSQL."
-                descriptionEn="Register a catalog category in PostgreSQL to organize SKUs."
+                descriptionSw="Sajili kategoria ya Image kuhifadhi bidhaa."
+                descriptionEn="Register a catalog category to organize SKUs."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -1811,8 +1811,8 @@ export function SuperAdminDashboardLayout({
                 </div>
                 <div className="text-[11px] text-slate-600">
                   {isSw
-                    ? 'Mabadiliko yote yanasasisha soko kuu la PostgreSQL.'
-                    : 'All changes update the canonical PostgreSQL catalog.'}
+                    ? 'Mabadiliko yote yanasasisha soko kuu.'
+                    : 'All changes update the canonical catalog.'}
                 </div>
               </div>
 

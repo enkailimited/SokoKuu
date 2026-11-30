@@ -206,7 +206,7 @@ export function QrDualPinTerminal({
         type: 'info',
         text: isSw
           ? `Msimbo wa QR (${issued.oneTimeQrToken}) umetengenezwa na seva (${issued.ttlSeconds}s TTL).`
-          : `Signed one-time QR (${issued.oneTimeQrToken}) issued by PostgreSQL backend (${issued.ttlSeconds}s TTL).`,
+          : `Signed one-time QR (${issued.oneTimeQrToken}) issued by backend (${issued.ttlSeconds}s TTL).`,
       });
     } catch (err) {
       if (isSokoNetworkError(err)) {

@@ -2076,8 +2076,8 @@ export function SupplierDashboardView({
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
                   {isSw
-                    ? 'Gharama imehifadhiwa kwenye PostgreSQL na wastani wa gharama unasasishwa.'
-                    : 'Cost is persisted in PostgreSQL and the weighted average is recalculated.'}
+                    ? 'Gharama imehifadhiwa na wastani wa gharama unasasishwa.'
+                    : 'Cost is persisted and the weighted average is recalculated.'}
                 </p>
               </div>
               <button

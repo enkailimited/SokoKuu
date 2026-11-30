@@ -1,7 +1,7 @@
 {
   "name": "sokokuu-tz-backend",
   "version": "1.0.0",
-  "description": "SokoKuu TZ — B2B2C Enterprise Marketplace NestJS Backend",
+  "description": "SokoKuu TZ — B2B2C Enterprise Marketplace Backend",
   "author": "SokoKuu TZ Engineering",
   "private": true,
   "license": "UNLICENSED",
