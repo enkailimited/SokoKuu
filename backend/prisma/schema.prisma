@@ -187,6 +187,7 @@ model User {
   driverReviews MerchantReview[] @relation("ReviewDriver")
   supportTickets SupportTicket[]
   supportMessages SupportTicketMessage[]
+  merchantDriverLinks MerchantDriverLink[]
 
   @@index([role, isActive], map: "idx_users_role_active")
   @@map("users")
@@ -195,11 +196,17 @@ model User {
 model PlatformServiceFeeConfig {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   isEnabled Boolean @default(false) @map("is_enabled")
-  feePerUnitTzs BigInt @default(1) @map("fee_per_unit_tzs")
+  isSellerFeeEnabled Boolean @default(true) @map("is_seller_fee_enabled")
+  isBuyerFeeEnabled Boolean @default(false) @map("is_buyer_fee_enabled")
+  feePerUnitTzs BigInt @default(10) @map("fee_per_unit_tzs")
+  sellerFeePerUnitTzs BigInt @default(10) @map("seller_fee_per_unit_tzs")
+  buyerFeePerUnitTzs BigInt @default(10) @map("buyer_fee_per_unit_tzs")
   minPaymentThresholdTzs BigInt @default(1000) @map("min_payment_threshold_tzs")
   passThroughGatewayFee Boolean @default(false) @map("pass_through_gateway_fee")
   gatewayFeeBps Int @default(200) @map("gateway_fee_bps")
   applicableRoles String[] @default(["SUPPLIER", "WHOLESALER"]) @map("applicable_roles")
+  sellerTargetRoles String[] @default(["SUPPLIER"]) @map("seller_target_roles")
+  buyerTargetRoles String[] @default(["WHOLESALER"]) @map("buyer_target_roles")
   eligibleUnitCodes String[] @default(["CARTON", "CRATE"]) @map("eligible_unit_codes")
   updatedByAdminId String? @map("updated_by_admin_id") @db.Uuid
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -209,16 +216,25 @@ model PlatformServiceFeeConfig {
 model MerchantServiceFeeEntry {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   businessProfileId String @map("business_profile_id") @db.Uuid
-  orderId String @unique @map("order_id") @db.Uuid
+  orderId String @map("order_id") @db.Uuid
+  partySide String @default("SELLER") @map("party_side")
+  partyRole String @default("SUPPLIER") @map("party_role")
   sellerRole String @map("seller_role")
   eligibleUnitCount Int @map("eligible_unit_count")
   ratePerUnitTzs BigInt @map("rate_per_unit_tzs")
   totalFeeTzs BigInt @map("total_fee_tzs")
+  billingWeekKey String @map("billing_week_key")
   settlementStatus String @default("UNBILLED") @map("settlement_status")
+  settledVia String? @map("settled_via")
+  walletTxId String? @map("wallet_tx_id") @db.Uuid
+  settledAt DateTime? @map("settled_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Restrict)
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  walletTx MerchantWalletTransaction? @relation(fields: [walletTxId], references: [id], onDelete: SetNull)
+  @@unique([orderId, businessProfileId, partySide])
   @@index([businessProfileId, settlementStatus])
+  @@index([businessProfileId, billingWeekKey, settlementStatus])
   @@map("merchant_service_fee_entries")
 }
 
@@ -239,6 +255,7 @@ model MerchantWalletTransaction {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Restrict)
+  feeEntries MerchantServiceFeeEntry[]
 
   @@index([businessProfileId, createdAt(sort: Desc)])
   @@index([businessProfileId, status])
@@ -251,8 +268,8 @@ model PlatformBoostConfig {
   organicVelocityWeight Int @default(40) @map("organic_velocity_weight")
   proximityWeight Int @default(35) @map("proximity_weight")
   sponsoredBoostWeight Int @default(100) @map("sponsored_boost_weight")
-  dailySponsorshipPriceTzs BigInt @default(5000) @map("daily_sponsorship_price_tzs")
-  weeklySponsorshipPriceTzs BigInt @default(25000) @map("weekly_sponsorship_price_tzs")
+  dailySponsorshipPriceTzs BigInt @default(2000) @map("daily_sponsorship_price_tzs")
+  weeklySponsorshipPriceTzs BigInt @default(15000) @map("weekly_sponsorship_price_tzs")
   dailyBoostMultiplier Int @default(2) @map("daily_boost_multiplier")
   weeklyBoostMultiplier Int @default(2) @map("weekly_boost_multiplier")
   updatedByAdminId String? @map("updated_by_admin_id") @db.Uuid
@@ -413,6 +430,11 @@ model BusinessProfile {
   walletTransactions      MerchantWalletTransaction[]
   reviews                 MerchantReview[]
   supportTickets          SupportTicket[]
+  deliveryZoneId          String? @map("delivery_zone_id") @db.Uuid
+  deliveryZone            DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  defaultUnassignedBatchMaxCartons Int @default(80) @map("default_unassigned_batch_max_cartons")
+  vehicleCapacityPresets Json @default("{\"BODA\":10,\"BAJAJI\":25,\"KIRIKUU\":80,\"CANTER\":300,\"TRUCK\":1000}") @map("vehicle_capacity_presets")
+  driverLinks             MerchantDriverLink[]
 
   @@index([id, isPlatformManaged], map: "idx_business_platform_managed")
   @@map("business_profiles")
@@ -644,6 +666,7 @@ model Order {
   deliveryZoneWard      String?     @map("delivery_zone_ward") @db.VarChar(140)
   savedLocationId       String?     @map("saved_location_id") @db.Uuid
   routeBatchId          String?     @map("route_batch_id") @db.Uuid
+  deliveryZoneId        String?     @map("delivery_zone_id") @db.Uuid
 
   buyer              User                      @relation("OrderBuyer", fields: [buyerUserId], references: [id], onDelete: Restrict)
   seller             BusinessProfile           @relation("OrderSeller", fields: [sellerBusinessId], references: [id], onDelete: Restrict)
@@ -655,7 +678,8 @@ model Order {
   nextSmsInboundLogs NextSmsInboundLog[]
   savedLocation      UserSavedLocation?        @relation(fields: [savedLocationId], references: [id], onDelete: SetNull)
   routeBatch         DeliveryRouteBatch?       @relation(fields: [routeBatchId], references: [id], onDelete: SetNull)
-  serviceFeeEntry    MerchantServiceFeeEntry?
+  deliveryZone       DeliveryZone?             @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  serviceFeeEntries  MerchantServiceFeeEntry[]
   review             MerchantReview?
   supportTickets     SupportTicket[]
 
@@ -1319,6 +1343,50 @@ model UserNotification {
 // 19. My Locations, Main-Road Route Pin-Points & Zone Route Batches
 // ------------------------------------------------------------------------------
 
+model DeliveryZone {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String   @unique @db.VarChar(64)
+  name            String   @db.VarChar(140)
+  region          String   @default("Dar es Salaam") @db.VarChar(120)
+  centerLatitude  Float    @map("center_latitude")
+  centerLongitude Float    @map("center_longitude")
+  radiusKm        Float    @default(5.0) @map("radius_km")
+  coveredWards    String[] @default([]) @map("covered_wards")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  merchantProfiles  BusinessProfile[]
+  savedLocations    UserSavedLocation[]
+  orders            Order[]
+  routeBatches      DeliveryRouteBatch[]
+
+  @@index([isActive, name])
+  @@map("delivery_zones")
+}
+
+model MerchantDriverLink {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessProfileId String    @map("business_profile_id") @db.Uuid
+  driverUserId      String    @map("driver_user_id") @db.Uuid
+  vehicleType       String    @default("BODA") @map("vehicle_type") @db.VarChar(24)
+  maxCartonCapacity Int       @default(10) @map("max_carton_capacity")
+  plateNumber       String?   @map("plate_number") @db.VarChar(32)
+  fleetStatus       String    @default("ACTIVE") @map("fleet_status") @db.VarChar(24)
+  isDriverOnline    Boolean   @default(true) @map("is_driver_online")
+  activeBatchCount  Int       @default(0) @map("active_batch_count")
+  lastDispatchedAt  DateTime? @map("last_dispatched_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+  driver   User            @relation(fields: [driverUserId], references: [id], onDelete: Cascade)
+
+  @@unique([businessProfileId, driverUserId])
+  @@index([businessProfileId, fleetStatus, isDriverOnline, maxCartonCapacity], map: "merchant_driver_links_available_idx")
+  @@map("merchant_driver_links")
+}
+
 model UserSavedLocation {
   id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId           String    @map("user_id") @db.Uuid
@@ -1332,11 +1400,13 @@ model UserSavedLocation {
   location         Unsupported("geography(Point, 4326)")?
   routePinPoints   Json      @default("[]") @map("route_pin_points")
   isDefault        Boolean   @default(false) @map("is_default")
+  deliveryZoneId   String?   @map("delivery_zone_id") @db.Uuid
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   businessProfile BusinessProfile? @relation(fields: [businessProfileId], references: [id], onDelete: SetNull)
+  deliveryZone    DeliveryZone?    @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
   orders          Order[]
 
   @@index([userId, isDefault], map: "idx_user_saved_locations_user")
@@ -1345,17 +1415,28 @@ model UserSavedLocation {
 }
 
 model DeliveryRouteBatch {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  batchCode        String   @unique @map("batch_code") @db.VarChar(64)
-  sellerBusinessId String   @map("seller_business_id") @db.Uuid
-  zoneWard         String   @map("zone_ward") @db.VarChar(140)
-  scheduledDate    DateTime @map("scheduled_date") @db.Date
-  assignedDriverId String?  @map("assigned_driver_id") @db.Uuid
-  status           String   @default("DRAFT") @db.VarChar(24)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  batchCode            String   @unique @map("batch_code") @db.VarChar(64)
+  sellerBusinessId     String   @map("seller_business_id") @db.Uuid
+  zoneWard             String   @map("zone_ward") @db.VarChar(140)
+  scheduledDate        DateTime @map("scheduled_date") @db.Date
+  assignedDriverId     String?  @map("assigned_driver_id") @db.Uuid
+  status               String   @default("DRAFT") @db.VarChar(24)
+  deliveryZoneId       String?  @map("delivery_zone_id") @db.Uuid
+  autoCreated          Boolean  @default(true) @map("auto_created")
+  totalOrdersCount     Int      @default(0) @map("total_orders_count")
+  totalCartonsCount    Int      @default(0) @map("total_cartons_count")
+  maxCartonLimit       Int      @default(80) @map("max_carton_limit")
+  totalValueTzs        BigInt   @default(0) @map("total_value_tzs")
+  recommendedVehicleType String? @map("recommended_vehicle_type") @db.VarChar(24)
+  queuePosition        Int      @default(1) @map("queue_position")
+  routeSequence        Json     @default("[]") @map("route_sequence")
+  assignedDriverIds    String[] @default([]) @map("assigned_driver_ids")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   seller        BusinessProfile @relation(fields: [sellerBusinessId], references: [id], onDelete: Cascade)
   assignedDriver User?          @relation("RouteBatchDriver", fields: [assignedDriverId], references: [id], onDelete: SetNull)
+  deliveryZone  DeliveryZone?   @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
   orders        Order[]
 
   @@index([sellerBusinessId, scheduledDate], map: "idx_route_batches_seller_date")

@@ -4,7 +4,9 @@ import { BadRequestException } from '@nestjs/common';
 export const MNO_NETWORKS = ['MPESA', 'MIXX', 'AIRTEL', 'HALOPESA'] as const;
 export const WALLET_PURPOSES = [
   'WALLET_TOPUP',
+  'PAY_SINGLE_ORDER_FEE',
   'SETTLE_UNBILLED_FEES',
+  'SETTLE_WEEKLY_FEES',
   'DAILY_BOOST',
   'WEEKLY_BOOST',
 ] as const;
@@ -50,4 +52,20 @@ export function createWalletTxRef(prefix: 'EVP' | 'ADM' | 'FEE'): string {
 
 export function isBoostPurpose(purpose: string): purpose is 'DAILY_BOOST' | 'WEEKLY_BOOST' {
   return purpose === 'DAILY_BOOST' || purpose === 'WEEKLY_BOOST';
+}
+
+export function isWeeklyFeePurpose(
+  purpose: string,
+): purpose is 'SETTLE_WEEKLY_FEES' | 'SETTLE_UNBILLED_FEES' {
+  return purpose === 'SETTLE_WEEKLY_FEES' || purpose === 'SETTLE_UNBILLED_FEES';
+}
+
+export function isFeeSettlementPurpose(
+  purpose: string,
+): purpose is 'PAY_SINGLE_ORDER_FEE' | 'SETTLE_WEEKLY_FEES' | 'SETTLE_UNBILLED_FEES' {
+  return (
+    purpose === 'PAY_SINGLE_ORDER_FEE' ||
+    purpose === 'SETTLE_WEEKLY_FEES' ||
+    purpose === 'SETTLE_UNBILLED_FEES'
+  );
 }

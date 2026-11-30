@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import { Role } from '@common/security/roles.enum';
 import { OutboxService } from '@database/outbox.service';
 import { PrismaService } from '@database/prisma.service';
 import { PricingRoutingEngine } from '@modules/07-pricing/pricing-routing.engine';
+import { autoAssignOrderToBatch } from '@modules/12-dispatch/auto-batch.service';
 import { DispatchService } from '@modules/12-dispatch/dispatch.service';
 import { RedisService } from '@redis/redis.service';
 import {
@@ -85,6 +87,8 @@ function generateOrderRef8(): string {
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     private readonly prismaService: PrismaService,
     private readonly outboxService: OutboxService,
@@ -140,7 +144,7 @@ export class OrdersService {
     }
 
     try {
-      return await this.prismaService.runInTransaction('Serializable', async (tx) => {
+      const receipt = await this.prismaService.runInTransaction('Serializable', async (tx) => {
         const now = new Date();
         const existingIdem = await tx.idempotencyKey.findUnique({
           where: { scopeKey },
@@ -490,8 +494,23 @@ export class OrdersService {
 
         return receipt;
       });
+
+      // Capacity-aware batching runs after commit so it can never roll back an
+      // already-paid order. Failures are logged and retried on the next order.
+      await this.autoAssignBestEffort(receipt.orderId);
+      return receipt;
     } finally {
       await this.releaseRedisLock(lockKey, lockToken);
+    }
+  }
+
+  private async autoAssignBestEffort(orderId: string) {
+    try {
+      await autoAssignOrderToBatch(this.prismaService, orderId);
+    } catch (error) {
+      this.logger.warn(
+        `Auto-batch for order ${orderId} was skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

@@ -6,6 +6,7 @@ import {
   CreateUserSavedLocationDto,
   UpdateUserSavedLocationDto,
 } from './dto/user-locations.dto';
+import { resolveDeliveryZone } from '@modules/16-platform-admin/zone-resolution';
 
 export function normalizeSavedRoutePinPoints(points?: RoutePinPointDto[]) {
   if (!Array.isArray(points)) return [];
@@ -38,6 +39,8 @@ export class UserLocationsService {
       mainRoadName: location.mainRoadName,
       latitude: location.latitude,
       longitude: location.longitude,
+      deliveryZoneId: location.deliveryZoneId ?? null,
+      deliveryZoneName: location.deliveryZone?.name ?? null,
       routePinPoints: normalizeSavedRoutePinPoints(
         (location.routePinPoints as unknown as RoutePinPointDto[]) ?? [],
       ),
@@ -55,6 +58,7 @@ export class UserLocationsService {
     const locations = await this.prismaService.userSavedLocation.findMany({
       where: { userId },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+      include: { deliveryZone: { select: { name: true } } },
     });
     return {
       count: locations.length,
@@ -112,6 +116,11 @@ export class UserLocationsService {
 
     const existingCount = await this.prismaService.userSavedLocation.count({ where: { userId } });
     const makeDefault = dto.isDefault === true || existingCount === 0;
+    const zone = await resolveDeliveryZone(this.prismaService, {
+      latitude: dto.latitude,
+      longitude: dto.longitude,
+      ward: zoneWard,
+    });
 
     return this.prismaService.$transaction(async (tx) => {
       if (makeDefault) {
@@ -133,6 +142,7 @@ export class UserLocationsService {
           longitude: dto.longitude,
           routePinPoints: pinPoints as unknown as Prisma.InputJsonValue,
           isDefault: makeDefault,
+          deliveryZoneId: zone?.id ?? null,
         },
       });
 
@@ -172,6 +182,11 @@ export class UserLocationsService {
       (dto.routePinPoints as unknown as RoutePinPointDto[]) ??
         (existing.routePinPoints as unknown as RoutePinPointDto[]),
     );
+    const zone = await resolveDeliveryZone(this.prismaService, {
+      latitude,
+      longitude,
+      ward: zoneWard,
+    });
 
     return this.prismaService.$transaction(async (tx) => {
       if (dto.isDefault === true) {
@@ -192,6 +207,7 @@ export class UserLocationsService {
           longitude,
           routePinPoints: pinPoints as unknown as Prisma.InputJsonValue,
           isDefault: dto.isDefault ?? existing.isDefault,
+          deliveryZoneId: zone?.id ?? null,
         },
       });
 

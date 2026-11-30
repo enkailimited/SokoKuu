@@ -50,6 +50,7 @@ import {
 import { ImageKitUpload } from './ImageKitUpload';
 import { MyLocationsView } from './MyLocationsView';
 import { MerchantMonetizationPanel } from './MerchantMonetizationPanel';
+import { MerchantFleetPanel } from './MerchantFleetPanel';
 import { MerchantWalletBillingView } from './MerchantWalletBillingView';
 import { openOrderHelp } from './growth-shared';
 
@@ -1296,6 +1297,7 @@ export function SettingsView({
       <button className="text-emerald-700 font-semibold" onClick={() => openOrderHelp()}>{isSw ? 'Msaada / Kituo cha Msaada' : 'Help Center'}</button>
       {['SUPPLIER','WHOLESALER','RETAILER'].includes(profile.role) && <MerchantMonetizationPanel locale={locale} role={profile.role} />}
       {['SUPPLIER','WHOLESALER'].includes(profile.role) && <MerchantWalletBillingView locale={locale} role={profile.role} phone={profile.phone} />}
+      {['SUPPLIER','WHOLESALER'].includes(profile.role) && <MerchantFleetPanel locale={locale} />}
       <div className="space-y-1 border-b border-slate-100 pb-4">
         <button
           type="button"

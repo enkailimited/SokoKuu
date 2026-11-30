@@ -11,6 +11,8 @@ import { SalesLeadsService } from './sales-leads.service';
 import { AdminSystemDocsController } from './admin-docs.controller';
 import { AdminStaffController } from './admin-staff.controller';
 import { AdminStaffService } from './admin-staff.service';
+import { DeliveryZonesController } from './delivery-zones.controller';
+import { DeliveryZonesService } from './delivery-zones.service';
 
 @Module({
   imports: [IdentityModule],
@@ -21,9 +23,10 @@ import { AdminStaffService } from './admin-staff.service';
     SalesLeadsController,
     AdminStaffController,
     AdminSystemDocsController,
+    DeliveryZonesController,
   ],
-  providers: [AdminMerchantsService, SalesLeadsService, AdminStaffService],
-  exports: [AdminMerchantsService, SalesLeadsService, AdminStaffService],
+  providers: [AdminMerchantsService, SalesLeadsService, AdminStaffService, DeliveryZonesService],
+  exports: [AdminMerchantsService, SalesLeadsService, AdminStaffService, DeliveryZonesService],
 })
 export class PlatformAdminModule {
   static readonly phaseStatus = 'IMPLEMENTED_PHASE_4';

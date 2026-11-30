@@ -9,12 +9,21 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma.service';
 import { BOOST_CONFIG_ID, FEE_CONFIG_ID } from './service-fee';
 import { EvpayWebhookDto, WalletCheckoutDto } from './growth.dto';
-import { createWalletTxRef, grossUpAmount, isBoostPurpose } from './wallet-billing';
+import {
+  createWalletTxRef,
+  grossUpAmount,
+  isBoostPurpose,
+  isFeeSettlementPurpose,
+} from './wallet-billing';
 
 function metadataRecord(value: Prisma.JsonValue): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 @Injectable()
@@ -29,16 +38,41 @@ export class MerchantWalletService {
   async summary(businessProfileId: string, page = 1, limit = 20) {
     const safePage = Math.min(Math.max(page, 1), 10000);
     const safeLimit = Math.min(Math.max(limit, 1), 100);
-    const [config, profile, unbilled, total, transactions] = await Promise.all([
+    const [config, profile, unbilled, weekly, recentUnbilled, total, transactions] = await Promise.all([
       this.db.platformServiceFeeConfig.findUniqueOrThrow({ where: { id: FEE_CONFIG_ID } }),
       this.db.businessProfile.findUniqueOrThrow({
         where: { id: businessProfileId },
-        select: { serviceWalletBalanceTzs: true },
+        select: {
+          serviceWalletBalanceTzs: true,
+          owner: { select: { role: true } },
+        },
       }),
       this.db.merchantServiceFeeEntry.aggregate({
         where: { businessProfileId, settlementStatus: 'UNBILLED' },
         _sum: { totalFeeTzs: true },
         _count: true,
+      }),
+      this.db.merchantServiceFeeEntry.groupBy({
+        by: ['billingWeekKey'],
+        where: { businessProfileId, settlementStatus: 'UNBILLED' },
+        _sum: { totalFeeTzs: true, eligibleUnitCount: true },
+        _count: true,
+        orderBy: { billingWeekKey: 'asc' },
+      }),
+      this.db.merchantServiceFeeEntry.findMany({
+        where: { businessProfileId, settlementStatus: 'UNBILLED' },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: {
+          orderId: true,
+          partySide: true,
+          partyRole: true,
+          billingWeekKey: true,
+          eligibleUnitCount: true,
+          totalFeeTzs: true,
+          createdAt: true,
+          order: { select: { orderRef: true, status: true } },
+        },
       }),
       this.db.merchantWalletTransaction.count({ where: { businessProfileId } }),
       this.db.merchantWalletTransaction.findMany({
@@ -49,16 +83,34 @@ export class MerchantWalletService {
       }),
     ]);
 
+    const unbilledTotalTzs = unbilled._sum.totalFeeTzs ?? 0n;
+    const ownerRole = profile.owner.role;
+    const isApplicableToMe =
+      config.isEnabled &&
+      ((config.isSellerFeeEnabled && config.sellerTargetRoles.includes(ownerRole)) ||
+        (config.isBuyerFeeEnabled && config.buyerTargetRoles.includes(ownerRole)));
     return {
+      isApplicableToMe,
       serviceWalletBalanceTzs: profile.serviceWalletBalanceTzs,
-      unbilledFeesTzs: unbilled._sum.totalFeeTzs ?? 0n,
+      unbilledTotalTzs,
+      unbilledFeesTzs: unbilledTotalTzs,
       unbilledOrderCount: unbilled._count,
+      weeklyBreakdown: weekly.map((row) => ({
+        billingWeekKey: row.billingWeekKey,
+        eligibleUnitCount: row._sum.eligibleUnitCount ?? 0,
+        totalFeeTzs: row._sum.totalFeeTzs ?? 0n,
+        entryCount: row._count,
+      })),
+      recentUnbilledOrders: recentUnbilled,
       config: {
         isEnabled: config.isEnabled,
         feePerUnitTzs: config.feePerUnitTzs,
+        sellerFeePerUnitTzs: config.sellerFeePerUnitTzs,
+        buyerFeePerUnitTzs: config.buyerFeePerUnitTzs,
         minPaymentThresholdTzs: config.minPaymentThresholdTzs,
         passThroughGatewayFee: config.passThroughGatewayFee,
         gatewayFeeBps: config.gatewayFeeBps,
+        eligibleUnitCodes: config.eligibleUnitCodes,
       },
       transactions,
       page: safePage,
@@ -111,15 +163,44 @@ export class MerchantWalletService {
         sponsorshipId = sponsorship.id;
       }
 
-      if (dto.purpose === 'SETTLE_UNBILLED_FEES') {
+      let feeMetadata: Record<string, unknown> = {};
+      if (dto.purpose === 'PAY_SINGLE_ORDER_FEE') {
+        if (!dto.orderId) {
+          throw new BadRequestException('orderId is required for instant single-order payment.');
+        }
+        const entry = await tx.merchantServiceFeeEntry.findFirst({
+          where: {
+            businessProfileId,
+            orderId: dto.orderId,
+            settlementStatus: 'UNBILLED',
+            ...(dto.partySide ? { partySide: dto.partySide } : {}),
+          },
+        });
+        if (!entry) {
+          throw new BadRequestException('No unbilled fee found for that order.');
+        }
+        if (baseAmountTzs !== entry.totalFeeTzs) {
+          throw new BadRequestException(`Single-order fee is TZS ${entry.totalFeeTzs.toString()}.`);
+        }
+        feeMetadata = {
+          orderId: dto.orderId,
+          partySide: entry.partySide,
+          billingWeekKey: entry.billingWeekKey,
+        };
+      } else if (dto.purpose === 'SETTLE_WEEKLY_FEES' || dto.purpose === 'SETTLE_UNBILLED_FEES') {
+        const weekFilter = dto.purpose === 'SETTLE_WEEKLY_FEES' && dto.billingWeekKey
+          ? { billingWeekKey: dto.billingWeekKey }
+          : {};
         const unbilled = await tx.merchantServiceFeeEntry.aggregate({
-          where: { businessProfileId, settlementStatus: 'UNBILLED' },
+          where: { businessProfileId, settlementStatus: 'UNBILLED', ...weekFilter },
           _sum: { totalFeeTzs: true },
         });
         const due = unbilled._sum.totalFeeTzs ?? 0n;
         if (baseAmountTzs !== due) {
-          throw new BadRequestException(`Unbilled bill is TZS ${due.toString()}.`);
+          const label = dto.billingWeekKey ? `for ${dto.billingWeekKey}` : 'outstanding';
+          throw new BadRequestException(`Unbilled bill ${label} is TZS ${due.toString()}.`);
         }
+        if (dto.billingWeekKey) feeMetadata = { billingWeekKey: dto.billingWeekKey };
       }
 
       const breakdown = grossUpAmount(
@@ -127,11 +208,21 @@ export class MerchantWalletService {
         config.gatewayFeeBps,
         config.passThroughGatewayFee,
       );
+      const txType =
+        dto.purpose === 'PAY_SINGLE_ORDER_FEE'
+          ? 'FEE_INSTANT_PAY'
+          : dto.purpose === 'SETTLE_WEEKLY_FEES'
+            ? 'FEE_WEEKLY_SETTLEMENT'
+            : dto.purpose === 'SETTLE_UNBILLED_FEES'
+              ? 'FEE_SETTLEMENT'
+              : isBoostPurpose(dto.purpose)
+                ? 'SPONSORED_BOOST'
+                : 'TOP_UP';
 
       return tx.merchantWalletTransaction.create({ data: {
         businessProfileId,
         txRef: createWalletTxRef('EVP'),
-        txType: dto.purpose === 'SETTLE_UNBILLED_FEES' ? 'FEE_SETTLEMENT' : isBoostPurpose(dto.purpose) ? 'SPONSORED_BOOST' : 'TOP_UP',
+        txType,
         purpose: dto.purpose,
         baseAmountTzs: breakdown.baseAmountTzs,
         gatewayFeeTzs: breakdown.gatewayFeeTzs,
@@ -141,6 +232,7 @@ export class MerchantWalletService {
         status: 'PENDING',
         metadata: {
           purpose: dto.purpose,
+          ...feeMetadata,
           ...(sponsorshipId ? { sponsorshipId } : {}),
           gatewayFeeBps: config.gatewayFeeBps,
           passThroughGatewayFee: config.passThroughGatewayFee,
@@ -261,6 +353,7 @@ export class MerchantWalletService {
             data: { serviceWalletBalanceTzs: { increment: walletTx.baseAmountTzs } },
           });
         } else if (walletTx.purpose === 'SETTLE_UNBILLED_FEES') {
+          // Legacy consolidated flow: preserve its exact idempotent behaviour.
           const settled = await tx.merchantServiceFeeEntry.updateMany({
             where: {
               businessProfileId: walletTx.businessProfileId,
@@ -281,6 +374,54 @@ export class MerchantWalletService {
             completedAt: now,
             metadata: { settlementOf: walletTx.txRef, settledEntriesCount },
           } });
+        } else if (walletTx.purpose === 'PAY_SINGLE_ORDER_FEE' || walletTx.purpose === 'SETTLE_WEEKLY_FEES') {
+          const metadata = metadataRecord(walletTx.metadata);
+          const instant = walletTx.purpose === 'PAY_SINGLE_ORDER_FEE';
+          const settledVia = instant ? 'EVPAY_INSTANT' : 'EVPAY_WEEKLY';
+          const where: Prisma.MerchantServiceFeeEntryWhereInput = {
+            businessProfileId: walletTx.businessProfileId,
+            settlementStatus: 'UNBILLED',
+          };
+          const orderId = stringField(metadata.orderId);
+          const partySide = stringField(metadata.partySide);
+          const billingWeekKey = stringField(metadata.billingWeekKey);
+          if (instant) {
+            if (!orderId) {
+              throw new BadRequestException('Instant fee settlement is missing its order reference.');
+            }
+            where.orderId = orderId;
+            if (partySide) where.partySide = partySide;
+          } else if (billingWeekKey) {
+            where.billingWeekKey = billingWeekKey;
+          }
+          const settled = await tx.merchantServiceFeeEntry.updateMany({
+            where,
+            data: {
+              settlementStatus: 'PAID',
+              settledVia,
+              walletTxId: walletTx.id,
+              settledAt: now,
+            },
+          });
+          settledEntriesCount = settled.count;
+          await tx.merchantWalletTransaction.create({ data: {
+            businessProfileId: walletTx.businessProfileId,
+            txRef: `FEESET-${walletTx.txRef}`,
+            txType: instant ? 'FEE_INSTANT_PAY' : 'FEE_WEEKLY_SETTLEMENT',
+            purpose: walletTx.purpose,
+            baseAmountTzs: walletTx.baseAmountTzs,
+            gatewayFeeTzs: 0n,
+            totalChargedTzs: walletTx.baseAmountTzs,
+            status: 'COMPLETED',
+            completedAt: now,
+            metadata: {
+              settlementOf: walletTx.txRef,
+              settledEntriesCount,
+              settledVia,
+              ...(orderId ? { orderId } : {}),
+              ...(billingWeekKey ? { billingWeekKey } : {}),
+            },
+          } });
         } else if (isBoostPurpose(walletTx.purpose)) {
           const metadata = metadataRecord(walletTx.metadata);
           if (typeof metadata.sponsorshipId === 'string') {
@@ -297,7 +438,7 @@ export class MerchantWalletService {
         ? 'EVPAY_PAYMENT_FAILED'
         : walletTx.purpose === 'WALLET_TOPUP'
           ? 'EVPAY_WALLET_TOPUP_COMPLETED'
-          : walletTx.purpose === 'SETTLE_UNBILLED_FEES'
+          : isFeeSettlementPurpose(walletTx.purpose)
             ? 'EVPAY_UNBILLED_FEES_SETTLED'
             : 'EVPAY_BOOST_PAYMENT_COMPLETED';
       await tx.financialAuditLog.create({ data: {
