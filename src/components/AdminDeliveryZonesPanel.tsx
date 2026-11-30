@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Locale } from '../data/i18n';
 import { SokoApiClient } from '../services/sokoApiClient';
 import {
+  estimateTanzaniaStreetPoint,
+  estimateTanzaniaWardPoint,
   estimateTanzaniaZoneGeometry,
   getTanzaniaDistricts,
   getTanzaniaRegions,
   getTanzaniaStreets,
   getTanzaniaWards,
+  tanzaniaGeoDistanceKm,
   type TzDistrict,
   type TzRegion,
   type TzStreet,
@@ -19,6 +22,8 @@ import {
   growthInput as input,
   type DeliveryZone,
 } from './growth-shared';
+
+type StreetOption = { street: TzStreet; distanceKm: number };
 
 type ZoneDraft = {
   id?: string;
@@ -82,16 +87,71 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
   const [notice, setNotice] = useState('');
 
   const primaryWardSlug = draft.wardSlugs[0] ?? '';
+  const selectedWard = wards.find((ward) => ward.slug === primaryWardSlug) ?? null;
   const visibleWards = useMemo(() => {
     const needle = wardFilter.trim().toLowerCase();
     return needle ? wards.filter((ward) => ward.name.toLowerCase().includes(needle)) : wards;
   }, [wards, wardFilter]);
+
+  const streetOptions = useMemo<StreetOption[]>(() => {
+    if (!selectedWard || !draft.regionSlug || !draft.districtSlug) {
+      return streets
+        .map((street) => ({ street, distanceKm: Number.POSITIVE_INFINITY }))
+        .sort((a, b) => a.street.name.localeCompare(b.street.name));
+    }
+
+    const estimateInput = {
+      regionSlug: draft.regionSlug,
+      districtSlug: draft.districtSlug,
+      ward: selectedWard,
+    };
+    const points = streets.map((street) => ({
+      street,
+      point: estimateTanzaniaStreetPoint({ ...estimateInput, street }),
+    }));
+    const selectedPoints = points
+      .filter(({ street }) => draft.streetNames.includes(street.name))
+      .map(({ point }) => point);
+    const referencePoint =
+      selectedPoints.length > 0
+        ? {
+            latitude:
+              selectedPoints.reduce((sum, point) => sum + point.latitude, 0) /
+              selectedPoints.length,
+            longitude:
+              selectedPoints.reduce((sum, point) => sum + point.longitude, 0) /
+              selectedPoints.length,
+          }
+        : estimateTanzaniaWardPoint(estimateInput);
+
+    return points
+      .map(({ street, point }) => ({
+        street,
+        distanceKm: tanzaniaGeoDistanceKm(point, referencePoint),
+      }))
+      .sort(
+        (a, b) =>
+          a.distanceKm - b.distanceKm || a.street.name.localeCompare(b.street.name),
+      );
+  }, [streets, selectedWard, draft.regionSlug, draft.districtSlug, draft.streetNames]);
+
   const visibleStreets = useMemo(() => {
     const needle = streetFilter.trim().toLowerCase();
     return needle
-      ? streets.filter((street) => street.name.toLowerCase().includes(needle))
-      : streets;
-  }, [streets, streetFilter]);
+      ? streetOptions.filter(({ street }) => street.name.toLowerCase().includes(needle))
+      : streetOptions;
+  }, [streetOptions, streetFilter]);
+
+  const nearbyStreets = useMemo(
+    () =>
+      streetOptions
+        .filter(
+          ({ street, distanceKm }) =>
+            Number.isFinite(distanceKm) && !draft.streetNames.includes(street.name),
+        )
+        .slice(0, 8),
+    [streetOptions, draft.streetNames],
+  );
 
   async function load() {
     const list = await SokoApiClient.get<DeliveryZone[]>('/admin/delivery-zones');
@@ -477,7 +537,14 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                 {sw ? 'Hakuna mtaa inayolingana.' : 'No matching streets.'}
               </p>
             )}
-            {visibleStreets.map((street) => (
+            {primaryWardSlug && (
+              <p className="px-2 pb-1 text-xs text-slate-500">
+                {sw
+                  ? 'Imepangwa kwa umbali wa makadirio kutoka kitovu cha kata au mitaa iliyochaguliwa.'
+                  : 'Ordered by estimated distance from the ward centre or selected streets.'}
+              </p>
+            )}
+            {visibleStreets.map(({ street, distanceKm }) => (
               <label
                 key={`${street.name}-${street.postcode}`}
                 className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-emerald-50"
@@ -489,15 +556,52 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                 />
                 <span>
                   {street.name}
-                  <span className="ml-2 text-xs text-slate-500">{street.postcode}</span>
+                  <span className="ml-2 text-xs text-slate-500">
+                    {street.postcode}
+                    {Number.isFinite(distanceKm) ? ` · ~${distanceKm.toFixed(1)} km` : ''}
+                  </span>
                 </span>
               </label>
             ))}
           </div>
           {draft.streetNames.length > 0 && (
-            <p className="text-xs text-emerald-700">
-              {sw ? 'Mitaa iliyochaguliwa' : 'Selected streets'}: {draft.streetNames.join(', ')}
-            </p>
+            <>
+              <p className="text-xs text-emerald-700">
+                {sw ? 'Mitaa iliyochaguliwa' : 'Selected streets'}: {draft.streetNames.join(', ')}
+              </p>
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2">
+                <p className="text-xs font-semibold text-emerald-800">
+                  {sw
+                    ? 'Mitaa inayokaribiana (bonyeza kuongeza)'
+                    : 'Nearby streets (click to add)'}
+                </p>
+                {nearbyStreets.length === 0 ? (
+                  <p className="mt-1 text-xs text-emerald-700">
+                    {sw
+                      ? 'Hakuna mtaa mwingine wa karibu katika kata hii.'
+                      : 'No other nearby streets in this ward.'}
+                  </p>
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {nearbyStreets.map(({ street, distanceKm }) => (
+                      <button
+                        type="button"
+                        key={`${street.name}-${street.postcode}`}
+                        className="rounded-full border border-emerald-300 bg-white px-2 py-1 text-xs text-emerald-800 hover:bg-emerald-100"
+                        onClick={() => toggleStreet(street)}
+                      >
+                        + {street.name} · ~{distanceKm.toFixed(1)} km
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-1 text-[11px] text-emerald-700">
+                  {sw
+                    ? 'Umbali ni makadirio ya kijiografia, si mipaka rasmi.'
+                    : 'Distances are geographic estimates, not official boundaries.'}
+                </p>
+              </div>
+            </>
           )}
         </div>
 

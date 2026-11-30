@@ -219,6 +219,49 @@ function geoDistanceKm(
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+/** Exposed so the zone editor can label streets by estimated proximity. */
+export const tanzaniaGeoDistanceKm = geoDistanceKm;
+
+type TanzaniaPoint = { latitude: number; longitude: number };
+
+function tanzaniaDistrictPoint(regionSlug: string, districtSlug: string): TanzaniaPoint {
+  const anchor = TANZANIA_GEO_ANCHORS[regionSlug] ?? FALLBACK_GEO_ANCHOR;
+  return shiftByKm(
+    anchor,
+    signedHash(`${districtSlug}:lat`) * anchor.latRadiusKm,
+    signedHash(`${districtSlug}:lng`) * anchor.lngRadiusKm,
+  );
+}
+
+/** Deterministic approximate centre of an official ward. */
+export function estimateTanzaniaWardPoint(input: {
+  regionSlug: string;
+  districtSlug: string;
+  ward: TzWard;
+}): TanzaniaPoint {
+  const districtPoint = tanzaniaDistrictPoint(input.regionSlug, input.districtSlug);
+  return shiftByKm(
+    districtPoint,
+    signedHash(`${input.ward.slug}:lat`) * WARD_OFFSET_KM,
+    signedHash(`${input.ward.slug}:lng`) * WARD_OFFSET_KM,
+  );
+}
+
+/** Deterministic approximate point of an official street inside a ward. */
+export function estimateTanzaniaStreetPoint(input: {
+  regionSlug: string;
+  districtSlug: string;
+  ward: TzWard;
+  street: TzStreet;
+}): TanzaniaPoint {
+  const wardPoint = estimateTanzaniaWardPoint(input);
+  return shiftByKm(
+    wardPoint,
+    signedHash(`${input.street.postcode}:${input.street.name}:lat`) * STREET_OFFSET_KM,
+    signedHash(`${input.street.postcode}:${input.street.name}:lng`) * STREET_OFFSET_KM,
+  );
+}
+
 export interface TanzaniaZoneGeometryInput {
   regionSlug: string;
   districtSlug: string;
@@ -244,27 +287,21 @@ export function estimateTanzaniaZoneGeometry(
 ): TanzaniaZoneGeometryEstimate | null {
   if (!input.regionSlug || !input.districtSlug || input.wards.length === 0) return null;
 
-  const anchor = TANZANIA_GEO_ANCHORS[input.regionSlug] ?? FALLBACK_GEO_ANCHOR;
-  const districtPoint = shiftByKm(
-    anchor,
-    signedHash(`${input.districtSlug}:lat`) * anchor.latRadiusKm,
-    signedHash(`${input.districtSlug}:lng`) * anchor.lngRadiusKm,
-  );
-
   const points = input.wards.flatMap((ward) => {
-    const wardPoint = shiftByKm(
-      districtPoint,
-      signedHash(`${ward.slug}:lat`) * WARD_OFFSET_KM,
-      signedHash(`${ward.slug}:lng`) * WARD_OFFSET_KM,
-    );
+    const wardPoint = estimateTanzaniaWardPoint({
+      regionSlug: input.regionSlug,
+      districtSlug: input.districtSlug,
+      ward,
+    });
     const streetPoints = (input.streets ?? [])
       .filter((street) => street.ward_slug === ward.slug)
       .map((street) =>
-        shiftByKm(
-          wardPoint,
-          signedHash(`${street.postcode}:${street.name}:lat`) * STREET_OFFSET_KM,
-          signedHash(`${street.postcode}:${street.name}:lng`) * STREET_OFFSET_KM,
-        ),
+        estimateTanzaniaStreetPoint({
+          regionSlug: input.regionSlug,
+          districtSlug: input.districtSlug,
+          ward,
+          street,
+        }),
       );
     return streetPoints.length > 0 ? streetPoints : [wardPoint];
   });
