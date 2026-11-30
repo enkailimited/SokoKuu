@@ -27,6 +27,7 @@ import { MerchantDashboardView } from './components/MerchantDashboardView';
 import { InventoryAndUnitManager } from './components/InventoryAndUnitManager';
 import { HybridAnalyticsDashboard } from './components/HybridAnalyticsDashboard';
 import { FullPageMarketplaceMap } from './components/FullPageMarketplaceMap';
+import { MerchantRouteBatchMapView } from './components/MerchantRouteBatchMapView';
 import { DashboardOnlineBadge } from './components/DashboardOnlineBadge';
 import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
 import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
@@ -115,6 +116,7 @@ function SinglePlatformShell() {
         saved === 'sokoni' ||
         saved === 'pos' ||
         saved === 'orders' ||
+        saved === 'route-batches' ||
         saved === 'inventory' ||
         saved === 'warehouse' ||
         saved === 'reports' ||
@@ -807,6 +809,10 @@ function SinglePlatformShell() {
                         focusOrder={focusedOrder}
                       />
                     ))}
+
+                  {merchantView === 'route-batches' && (
+                    <MerchantRouteBatchMapView locale={locale} />
+                  )}
 
                   {merchantView === 'map' && activeProfile.role === 'RETAILER' && (
                     <FullPageMarketplaceMap

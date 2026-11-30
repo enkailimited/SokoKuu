@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Crosshair,
   Loader2,
   Lock,
   MapPin,
@@ -13,7 +12,11 @@ import {
   UserPlus,
 } from 'lucide-react';
 import type { Locale } from '../data/i18n';
-import { useHardwareGeolocation } from '../hooks/useHardwareGeolocation';
+import {
+  AutoGpsLocationBuilder,
+  EMPTY_AUTO_GPS_LOCATION,
+  type AutoGpsLocationValue,
+} from './AutoGpsLocationBuilder';
 import {
   SokoApiClient,
   SokoHttpError,
@@ -84,7 +87,6 @@ interface BackendLeadDto {
 
 export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
   const isSw = locale === 'sw';
-  const gps = useHardwareGeolocation(locale);
 
   const [leads, setLeads] = useState<SokoLeadRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -94,8 +96,9 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
   const [ownerName, setOwnerName] = useState<string>('');
   const [ownerPhone, setOwnerPhone] = useState<string>('');
   const [location, setLocation] = useState<TanzaniaAddress>(EMPTY_TANZANIA_ADDRESS);
-  const [manualLat, setManualLat] = useState<string>('');
-  const [manualLng, setManualLng] = useState<string>('');
+  const [leadGps, setLeadGps] = useState<AutoGpsLocationValue>(() => ({
+    ...EMPTY_AUTO_GPS_LOCATION,
+  }));
   const [businessTier, setBusinessTier] = useState<LeadBusinessTier>('RETAIL_DUKA');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [convertingId, setConvertingId] = useState<string | null>(null);
@@ -160,14 +163,6 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
     void loadLeadsFromApi();
   }, [loadLeadsFromApi]);
 
-  const handlePollHardwareGps = async () => {
-    const res = await gps.capturePosition();
-    if (res) {
-      setManualLat(String(res.latitude));
-      setManualLng(String(res.longitude));
-    }
-  };
-
   const handleLogLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
@@ -182,25 +177,31 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
       !location.region ||
       !location.district ||
       !location.ward ||
+      !leadGps.label.trim() ||
       !/^\+255[67]\d{8}$/.test(normalizedPhone)
     ) {
       setNotice({
         kind: 'err',
         text: isSw
-          ? 'Jaza jina la biashara na mmiliki, chagua mkoa/wilaya/kata halisi, na weka namba sahihi ya Tanzania (+2557XXXXXXXX / +2556XXXXXXXX).'
-          : 'Enter merchant and owner names, select a real region/district/ward, and provide a valid Tanzania MSISDN (+2557XXXXXXXX or +2556XXXXXXXX).',
+          ? 'Jaza jina la biashara, mmiliki na jina la eneo; chagua mkoa/wilaya/kata halisi; na weka namba sahihi ya Tanzania (+2557XXXXXXXX / +2556XXXXXXXX).'
+          : 'Enter merchant, owner and location label; select a real region/district/ward; and provide a valid Tanzania MSISDN (+2557XXXXXXXX or +2556XXXXXXXX).',
       });
       return;
     }
 
-    const latVal = Number(manualLat);
-    const lngVal = Number(manualLng);
-    if (!Number.isFinite(latVal) || !Number.isFinite(lngVal) || manualLat.trim() === '' || manualLng.trim() === '') {
+    const latVal = leadGps.latitude;
+    const lngVal = leadGps.longitude;
+    if (
+      typeof latVal !== 'number' ||
+      !Number.isFinite(latVal) ||
+      typeof lngVal !== 'number' ||
+      !Number.isFinite(lngVal)
+    ) {
       setNotice({
         kind: 'err',
         text: isSw
-          ? 'Bofya "Soma GPS" au weka majira sahihi ya Latitudo na Longitudo.'
-          : 'Click "Poll GPS" or enter valid Latitude and Longitude coordinates.',
+          ? 'Bofya "Nasa Location Yangu Sasa (Auto-GPS)" kabla ya kuhifadhi mteja.'
+          : 'Tap "Capture My Location Now (Auto-GPS)" before saving the lead.',
       });
       return;
     }
@@ -220,12 +221,27 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
         regionName: location.region,
         districtName: location.district,
         wardName: location.ward,
-        streetAddress: location.street,
+        streetAddress: [leadGps.label.trim(), location.street.trim()]
+          .filter(Boolean)
+          .join(', ')
+          .slice(0, 240) || location.street,
         postcode: location.postcode,
         businessTier,
         latitude: latVal,
         longitude: lngVal,
-        gpsAccuracyMeters: Math.max(1, Math.round(gps.coordinates?.accuracyMeters ?? 15)),
+        gpsAccuracyMeters: Math.max(1, Math.round(leadGps.accuracyMeters ?? 15)),
+        zoneWard: leadGps.zoneWard.trim() || location.ward,
+        mainRoadName: leadGps.mainRoadName.trim(),
+        destinationLatitude: latVal,
+        destinationLongitude: lngVal,
+        routePinPoints: leadGps.routePinPoints.map((point, index) => ({
+          step: index + 1,
+          title: point.title.trim() || (isSw ? 'Alama ya njia' : 'Route pin-point'),
+          instruction: point.instruction.trim(),
+          latitude: point.latitude,
+          longitude: point.longitude,
+          capturedAt: point.capturedAt || new Date().toISOString(),
+        })),
       });
 
       setBackendOffline(false);
@@ -233,12 +249,13 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
       setOwnerName('');
       setOwnerPhone('');
       setLocation(EMPTY_TANZANIA_ADDRESS);
+      setLeadGps({ ...EMPTY_AUTO_GPS_LOCATION });
       await loadLeadsFromApi();
       setNotice({
         kind: 'ok',
         text: isSw
-          ? `Mteja ${created.merchantName} amerekodiwa kwenye PostgreSQL (${latVal}, ${lngVal}).`
-          : `Merchant lead ${created.merchantName} persisted to PostgreSQL (${latVal}, ${lngVal}).`,
+          ? `Mteja ${created.merchantName} amerekodiwa • GPS Imenaswa ✓ · alama za njia ${leadGps.routePinPoints.length}`
+          : `Merchant lead ${created.merchantName} saved • GPS captured ✓ · ${leadGps.routePinPoints.length} route pin-points`,
       });
     } catch (err) {
       if (isSokoNetworkError(err)) {
@@ -278,8 +295,8 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
       setNotice({
         kind: 'ok',
         text: isSw
-          ? `${serverResult.merchantName} amewashwa & kuthibitishwa (${serverResult.smsShortCode} · v${expectedVersion} -> v${serverResult.newVersion}). NextSMS PIN4 imewekwa kwenye Outbox!`
-          : `${serverResult.merchantName} converted & verified (${serverResult.smsShortCode} · v${expectedVersion} -> v${serverResult.newVersion}). NextSMS PIN4 queued!`,
+          ? `${serverResult.merchantName} amewashwa & kuthibitishwa (${serverResult.smsShortCode} · v${expectedVersion} -> v${serverResult.newVersion}). SMS PIN4 imewekwa kwenye Outbox!`
+          : `${serverResult.merchantName} converted & verified (${serverResult.smsShortCode} · v${expectedVersion} -> v${serverResult.newVersion}). SMS PIN4 queued!`,
       });
     } catch (err) {
       if (isSokoNetworkError(err)) {
@@ -355,17 +372,17 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
           <div className="text-xs text-slate-500">
             {isSw ? 'Hali ya GPS ya Kifaa' : 'Device GPS Sensor'}
           </div>
-          <div className="text-sm font-bold font-mono tabular-nums text-slate-900">
-            {gps.coordinates
-              ? `${gps.coordinates.latitude}, ${gps.coordinates.longitude}`
+          <div className="text-sm font-bold text-slate-900">
+            {typeof leadGps.latitude === 'number' && Number.isFinite(leadGps.latitude)
+              ? 'GPS Imenaswa ✓'
               : isSw
-                ? 'Tayari kusoma GPS'
-                : 'Ready to poll GPS'}
+                ? 'GPS Bado · Subiri'
+                : 'GPS pending'}
           </div>
-          <div className="text-[11px] font-mono text-emerald-700">
-            {gps.coordinates
-              ? `±${gps.coordinates.accuracyMeters}m · navigator.geolocation`
-              : gps.permissionState}
+          <div className="text-[11px] font-semibold text-emerald-700">
+            {isSw
+              ? `Alama za njia ${leadGps.routePinPoints.length} • navigator.geolocation`
+              : `${leadGps.routePinPoints.length} route pin-points • navigator.geolocation`}
           </div>
         </div>
       </section>
@@ -402,54 +419,18 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-emerald-600" aria-hidden="true" />
-              <span>{isSw ? 'Sajili Mfanyabiashara Mpya (GPS)' : 'Log Street Prospect (GPS)'}</span>
+              <span>{isSw ? 'Sajili Mfanyabiashara Mpya' : 'Register New Merchant Lead'}</span>
             </h2>
-            <button
-              type="button"
-              onClick={() => void handlePollHardwareGps()}
-              disabled={gps.isCapturing}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              {gps.isCapturing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" aria-hidden="true" />
-              ) : (
-                <Crosshair className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-              )}
-              <span>{isSw ? 'Soma GPS' : 'Poll GPS'}</span>
-            </button>
           </div>
 
           <form onSubmit={handleLogLeadSubmit} className="space-y-3.5">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-700">
-                  {isSw ? 'Latitudo (GPS)' : 'Latitude'}
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={manualLat}
-                  onChange={(e) => setManualLat(e.target.value)}
-                  placeholder="-6.8195"
-                  className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 text-xs font-mono text-slate-900"
-                  required
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-slate-700">
-                  {isSw ? 'Longitudo (GPS)' : 'Longitude'}
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  value={manualLng}
-                  onChange={(e) => setManualLng(e.target.value)}
-                  placeholder="39.2764"
-                  className="w-full min-h-[38px] px-3 rounded-lg border border-slate-200 text-xs font-mono text-slate-900"
-                  required
-                />
-              </div>
-            </div>
+            <AutoGpsLocationBuilder
+              locale={locale}
+              value={leadGps}
+              onChange={setLeadGps}
+              idPrefix="sales-lead-gps"
+              compact
+            />
 
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700">
@@ -539,7 +520,7 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
               <Store className="w-4 h-4 text-emerald-600" aria-hidden="true" />
               <span>
                 {isSw
-                  ? 'Uthibitisho wa Wafanyabiashara & Utumaji wa NextSMS'
+                  ? 'Uthibitisho wa Wafanyabiashara & Utumaji wa SMS'
                   : 'Merchant Lead Conversion & NextSMS Provisioning'}
               </span>
             </h2>
@@ -647,7 +628,7 @@ export function SalesLeadsDashboard({ locale = 'sw' }: { locale?: Locale }) {
                               aria-hidden="true"
                             />
                             <span>
-                              {isSw ? 'Thibitisha & Tuma NextSMS' : 'Convert & Dispatch SMS'}
+                              {isSw ? 'Thibitisha & Tuma SMS' : 'Convert & Dispatch SMS'}
                             </span>
                           </button>
                         )}

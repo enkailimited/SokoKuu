@@ -93,6 +93,7 @@ export type MerchantNavView =
   | 'sokoni'
   | 'pos'
   | 'orders'
+  | 'route-batches'
   | 'inventory'
   | 'warehouse'
   | 'reports'
@@ -868,6 +869,7 @@ export function BrandedAppBarWithAlerts({
                     { key: 'sokoni', label: 'Sokoni' },
                     { key: 'pos', label: 'POS' },
                     { key: 'orders', label: isSw ? 'Oda' : 'Orders' },
+                    { key: 'route-batches', label: isSw ? 'Ramani ya Route' : 'Route Map' },
                     { key: 'inventory', label: isSw ? 'Hifadhi' : 'Inventory' },
                     { key: 'warehouse', label: isSw ? 'Ghala' : 'Warehouse' },
                     { key: 'reports', label: isSw ? 'Ripoti' : 'Reports' },
@@ -1457,6 +1459,7 @@ export function BrandedAppBarWithAlerts({
                       { key: 'sokoni', label: isSw ? 'Sokoni (Nunua / Uza)' : 'Sokoni (Buy / Sell)' },
                       { key: 'pos', label: isSw ? 'POS Mauzo' : 'POS Register' },
                       { key: 'orders', label: isSw ? 'Oda & Usafirishaji' : 'Orders & Dispatch' },
+                      { key: 'route-batches', label: isSw ? 'Ramani ya Oda & Batch za Route' : 'Order Map & Route Batches' },
                       { key: 'inventory', label: isSw ? 'Hifadhi & Bei' : 'Inventory & Pricing' },
                       { key: 'warehouse', label: isSw ? 'Ghala & Kupokea' : 'Warehouse & Receiving' },
                       { key: 'reports', label: isSw ? 'Ripoti & Mauzo' : 'Reports & Analytics' },

@@ -180,6 +180,8 @@ model User {
   supplierPurchaseReceipts SupplierPurchaseReceipt[]
   refreshSessions      RefreshSession[]
   securityAuditLogs    SecurityAuditLog[]
+  savedLocations       UserSavedLocation[]
+  assignedRouteBatches DeliveryRouteBatch[] @relation("RouteBatchDriver")
 
   @@index([role, isActive], map: "idx_users_role_active")
   @@map("users")
@@ -256,6 +258,8 @@ model BusinessProfile {
   supplierStockMovements   SupplierStockMovement[]
   supplierPurchaseReceipts SupplierPurchaseReceipt[]
   notifications            UserNotification[]
+  savedLocations           UserSavedLocation[]
+  deliveryRouteBatches     DeliveryRouteBatch[]
 
   @@index([id, isPlatformManaged], map: "idx_business_platform_managed")
   @@map("business_profiles")
@@ -485,6 +489,8 @@ model Order {
   cancellationReason    String?     @map("cancellation_reason")
   scheduledDeliveryDate DateTime?   @map("scheduled_delivery_date") @db.Date
   deliveryZoneWard      String?     @map("delivery_zone_ward") @db.VarChar(140)
+  savedLocationId       String?     @map("saved_location_id") @db.Uuid
+  routeBatchId          String?     @map("route_batch_id") @db.Uuid
 
   buyer              User                      @relation("OrderBuyer", fields: [buyerUserId], references: [id], onDelete: Restrict)
   seller             BusinessProfile           @relation("OrderSeller", fields: [sellerBusinessId], references: [id], onDelete: Restrict)
@@ -494,6 +500,8 @@ model Order {
   auditTraces        OrderDispatchAuditTrace[]
   financialAuditLogs FinancialAuditLog[]
   nextSmsInboundLogs NextSmsInboundLog[]
+  savedLocation      UserSavedLocation?        @relation(fields: [savedLocationId], references: [id], onDelete: SetNull)
+  routeBatch         DeliveryRouteBatch?       @relation(fields: [routeBatchId], references: [id], onDelete: SetNull)
 
   @@index([buyerUserId, status], map: "idx_orders_buyer_status")
   @@index([sellerBusinessId, status], map: "idx_orders_seller_status")
@@ -598,6 +606,11 @@ model SokoLead {
   longitude           Float
   gpsAccuracyMeters   Int                                   @default(10) @map("gps_accuracy_meters")
   location            Unsupported("geography(Point, 4326)")
+  zoneWard            String?                               @map("zone_ward") @db.VarChar(140)
+  mainRoadName        String?                               @map("main_road_name") @db.VarChar(240)
+  destinationLatitude  Float?                               @map("destination_latitude")
+  destinationLongitude Float?                               @map("destination_longitude")
+  routePinPoints      Json                                  @default("[]") @map("route_pin_points")
   status              LeadStatus                            @default(PROSPECT)
   version             BigInt                                @default(1)
   capturedByAgentId   String                                @map("captured_by_agent_id") @db.Uuid
@@ -1144,4 +1157,52 @@ model UserNotification {
   @@index([role, createdAt(sort: Desc)], map: "idx_user_notification_role_time")
   @@index([businessId, createdAt(sort: Desc)], map: "idx_user_notification_business_time")
   @@map("user_notifications")
+}
+
+// ------------------------------------------------------------------------------
+// 19. My Locations, Main-Road Route Pin-Points & Zone Route Batches
+// ------------------------------------------------------------------------------
+
+model UserSavedLocation {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  businessProfileId String?  @map("business_profile_id") @db.Uuid
+  label            String    @db.VarChar(140)
+  locationType     String    @default("SHOP") @map("location_type") @db.VarChar(24)
+  zoneWard         String    @map("zone_ward") @db.VarChar(140)
+  mainRoadName     String    @default("") @map("main_road_name") @db.VarChar(240)
+  latitude         Float
+  longitude        Float
+  location         Unsupported("geography(Point, 4326)")?
+  routePinPoints   Json      @default("[]") @map("route_pin_points")
+  isDefault        Boolean   @default(false) @map("is_default")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessProfile BusinessProfile? @relation(fields: [businessProfileId], references: [id], onDelete: SetNull)
+  orders          Order[]
+
+  @@index([userId, isDefault], map: "idx_user_saved_locations_user")
+  @@index([businessProfileId], map: "idx_user_saved_locations_business")
+  @@map("user_saved_locations")
+}
+
+model DeliveryRouteBatch {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  batchCode        String   @unique @map("batch_code") @db.VarChar(64)
+  sellerBusinessId String   @map("seller_business_id") @db.Uuid
+  zoneWard         String   @map("zone_ward") @db.VarChar(140)
+  scheduledDate    DateTime @map("scheduled_date") @db.Date
+  assignedDriverId String?  @map("assigned_driver_id") @db.Uuid
+  status           String   @default("DRAFT") @db.VarChar(24)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  seller        BusinessProfile @relation(fields: [sellerBusinessId], references: [id], onDelete: Cascade)
+  assignedDriver User?          @relation("RouteBatchDriver", fields: [assignedDriverId], references: [id], onDelete: SetNull)
+  orders        Order[]
+
+  @@index([sellerBusinessId, scheduledDate], map: "idx_route_batches_seller_date")
+  @@index([zoneWard, scheduledDate], map: "idx_route_batches_zone_date")
+  @@map("delivery_route_batches")
 }

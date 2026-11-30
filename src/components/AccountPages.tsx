@@ -21,7 +21,7 @@ import {
   User,
   WifiOff,
 } from 'lucide-react';
-import L from 'leaflet';
+import L, { type LeafletEvent } from 'leaflet';
 import { CircleMarker, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -48,6 +48,7 @@ import {
   isSokoNetworkError,
 } from '../services/sokoApiClient';
 import { ImageKitUpload } from './ImageKitUpload';
+import { MyLocationsView } from './MyLocationsView';
 
 interface SupplierDeliveryPolicyState {
   isFreeDeliveryEnabled: boolean;
@@ -65,6 +66,15 @@ function describeSettingsError(err: unknown, isSw: boolean, fallback: string): s
       : 'SokoKuu API is unreachable; no demo data is being substituted.';
   }
   return err instanceof Error ? err.message : fallback;
+}
+
+function MerchantMapPinDropper({ onPick }: { onPick: (latitude: number, longitude: number) => void }) {
+  useMapEvents({
+    click(event) {
+      onPick(event.latlng.lat, event.latlng.lng);
+    },
+  });
+  return null;
 }
 
 export function ProfileEditView({
@@ -112,6 +122,8 @@ export function ProfileEditView({
     profile.role === 'WHOLESALER' ||
     profile.role === 'SUPPLIER' ||
     (profile.role as string) === 'MANUFACTURER_SUPPLIER';
+
+  const canManageMyLocations = canManageMerchantLocation || profile.role === 'CONSUMER';
 
   type MerchantRouteWaypoint = { step: number; label: string; hint: string; lat?: number | null; lng?: number | null };
   const [merchantLocation, setMerchantLocation] = useState<{
@@ -181,7 +193,7 @@ export function ProfileEditView({
           streetLandmark: prev?.streetLandmark ?? '',
           routeWaypoints: prev?.routeWaypoints ?? [],
         }));
-        setLocationNotice(isSw ? 'Eneo la sasa limechukuliwa. Hifadhi ili kusasisha ramani.' : 'Current location captured. Save to update map pin.');
+        setLocationNotice(isSw ? 'GPS Imenaswa ✓ · Hifadhi ili kusasisha ramani.' : 'GPS captured ✓ · Save to update the map pin.');
         setLocating(false);
       },
       () => {
@@ -243,18 +255,39 @@ export function ProfileEditView({
     }
   };
 
-  const addRouteWaypoint = () => {
-    setMerchantLocation((prev) => {
-      if (!prev) return prev;
-      const nextStep = (prev.routeWaypoints?.length ?? 0) + 1;
-      return {
-        ...prev,
-        routeWaypoints: [
-          ...(prev.routeWaypoints ?? []),
-          { step: nextStep, label: '', hint: '', lat: null, lng: null },
-        ],
-      };
-    });
+  const captureRouteWaypoint = (index?: number) => {
+    setLocationError(null);
+    setLocationNotice(null);
+    if (!('geolocation' in navigator)) {
+      setLocationError(isSw ? 'Kifaa hakina GPS.' : 'Geolocation is unavailable on this device.');
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setMerchantLocation((prev) => {
+          if (!prev) return prev;
+          const point = {
+            step: index === undefined ? (prev.routeWaypoints?.length ?? 0) + 1 : index + 1,
+            label: index === undefined ? (isSw ? 'Alama ya njia' : 'Route pin-point') : prev.routeWaypoints[index]?.label ?? '',
+            hint: index === undefined ? '' : prev.routeWaypoints[index]?.hint ?? '',
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+          const list = [...(prev.routeWaypoints ?? [])];
+          if (index === undefined) list.push(point);
+          else list[index] = point;
+          return { ...prev, routeWaypoints: list.map((waypoint, i) => ({ ...waypoint, step: i + 1 })) };
+        });
+        setLocationNotice(isSw ? 'Alama ya njia imenaswa ✓' : 'Route pin-point captured ✓');
+        setLocating(false);
+      },
+      () => {
+        setLocationError(isSw ? 'Imeshindikana kunasa alama ya njia.' : 'Failed to capture the route pin-point.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
+    );
   };
 
   const updateRouteWaypoint = (index: number, patch: Partial<MerchantRouteWaypoint>) => {
@@ -944,27 +977,13 @@ export function ProfileEditView({
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-slate-700">Latitude</span>
-                      <input
-                        type="number"
-                        step="any"
-                        value={merchantLocation.latitude}
-                        onChange={(e) => setMerchantLocation((p) => (p ? { ...p, latitude: Number(e.target.value) } : p))}
-                        className="w-full min-h-[40px] px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900"
-                      />
-                    </label>
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-slate-700">Longitude</span>
-                      <input
-                        type="number"
-                        step="any"
-                        value={merchantLocation.longitude}
-                        onChange={(e) => setMerchantLocation((p) => (p ? { ...p, longitude: Number(e.target.value) } : p))}
-                        className="w-full min-h-[40px] px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900"
-                      />
-                    </label>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+                    <div className="text-xs font-bold text-emerald-900">GPS Imenaswa ✓</div>
+                    <p className="mt-1 text-[11px] text-emerald-900/80">
+                      {isSw
+                        ? 'Pini imehifadhiwa kwa usalama; bonyeza au buruta kwenye ramani kuisahihisha. Hakuna kutunga latitudo au longitudo.'
+                        : 'The pin is stored securely; tap or drag it on the map to fine-tune. No latitude/longitude typing.'}
+                    </p>
                   </div>
                   <label className="block space-y-1.5">
                     <span className="text-xs font-semibold text-slate-700">{isSw ? 'Jina la Kata / Eneo (Ward Name)' : 'Ward Name'}</span>
@@ -996,7 +1015,24 @@ export function ProfileEditView({
                       scrollWheelZoom={false}
                     >
                       <TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-                      <Marker position={[merchantLocation.latitude, merchantLocation.longitude]} />
+                      <MerchantMapPinDropper
+                        onPick={(latitude, longitude) =>
+                          setMerchantLocation((prev) => (prev ? { ...prev, latitude, longitude } : prev))
+                        }
+                      />
+                      <Marker
+                        position={[merchantLocation.latitude, merchantLocation.longitude]}
+                        draggable
+                        eventHandlers={{
+                          dragend: (event: LeafletEvent) => {
+                            const marker = event.target as L.Marker;
+                            const latLng = marker.getLatLng();
+                            setMerchantLocation((prev) =>
+                              prev ? { ...prev, latitude: latLng.lat, longitude: latLng.lng } : prev,
+                            );
+                          },
+                        }}
+                      />
                       {(merchantLocation.routeWaypoints || []).map((w, i) =>
                         typeof w.lat === 'number' && typeof w.lng === 'number' ? (
                           <CircleMarker key={`wp-${i}`} center={[w.lat, w.lng]} radius={8} pathOptions={{ color: '#0054A6', fillColor: '#0054A6', fillOpacity: 0.9 }} />
@@ -1005,7 +1041,7 @@ export function ProfileEditView({
                     </MapContainer>
                   ) : (
                     <div className="h-full flex items-center justify-center text-xs text-slate-500 bg-slate-50">
-                      {isSw ? 'Weka lat/lng au tumia GPS kuonyesha ramani.' : 'Set lat/lng or use GPS to preview the map.'}
+                      {isSw ? 'Tumia GPS kuonyesha ramani.' : 'Use GPS to preview the map.'}
                     </div>
                   )}
                 </div>
@@ -1019,11 +1055,12 @@ export function ProfileEditView({
                   </h3>
                   <button
                     type="button"
-                    onClick={addRouteWaypoint}
-                    className="min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md border border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    onClick={() => captureRouteWaypoint()}
+                    disabled={locating}
+                    className="min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md border border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{isSw ? '+ Ongeza Alama ya Njia (Add Route Marker)' : '+ Add Route Marker'}</span>
+                    {locating ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+                    <span>{isSw ? '+ Nasa Pin-Point ya Njia Hapa' : '+ Capture Route Pin-Point Here'}</span>
                   </button>
                 </div>
                 {(merchantLocation.routeWaypoints || []).length === 0 ? (
@@ -1041,21 +1078,26 @@ export function ProfileEditView({
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <label className="block space-y-1">
-                            <span className="text-[11px] font-semibold text-slate-700">{isSw ? 'Jina la Alama (Label)' : 'Label'}</span>
+                            <span className="text-[11px] font-semibold text-slate-700">{isSw ? 'Jina la Alama (Landmark)' : 'Landmark'}</span>
                             <input type="text" value={wp.label} onChange={(e) => updateRouteWaypoint(idx, { label: e.target.value })} className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-md" placeholder={isSw ? 'Mfano: Geuka kulia sokoni' : 'e.g. Turn right at the market'} />
                           </label>
                           <label className="block space-y-1">
                             <span className="text-[11px] font-semibold text-slate-700">{isSw ? 'Maelekezo (Hint)' : 'Hint'}</span>
                             <input type="text" value={wp.hint} onChange={(e) => updateRouteWaypoint(idx, { hint: e.target.value })} className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-md" placeholder={isSw ? 'Maelezo mafupi ya njia' : 'Short direction hint'} />
                           </label>
-                          <label className="block space-y-1">
-                            <span className="text-[11px] font-semibold text-slate-700">Lat ({isSw ? 'hiari' : 'optional'})</span>
-                            <input type="number" step="any" value={wp.lat ?? ''} onChange={(e) => updateRouteWaypoint(idx, { lat: e.target.value === '' ? null : Number(e.target.value) })} className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-md" />
-                          </label>
-                          <label className="block space-y-1">
-                            <span className="text-[11px] font-semibold text-slate-700">Lng ({isSw ? 'hiari' : 'optional'})</span>
-                            <input type="number" step="any" value={wp.lng ?? ''} onChange={(e) => updateRouteWaypoint(idx, { lng: e.target.value === '' ? null : Number(e.target.value) })} className="w-full min-h-[36px] px-2.5 text-xs bg-white border border-slate-300 rounded-md" />
-                          </label>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                            GPS Imenaswa ✓
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => captureRouteWaypoint(idx)}
+                            disabled={locating}
+                            className="text-[11px] font-bold text-[#0054A6] hover:underline cursor-pointer disabled:opacity-60"
+                          >
+                            {isSw ? 'Nasa upya GPS hapa' : 'Re-capture GPS here'}
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -1065,16 +1107,18 @@ export function ProfileEditView({
             </div>
           ) : (
             <div className="text-xs text-slate-600">
-              {isSw ? 'Hakuna data ya mahali pa duka bado. Tumia GPS au weka taarifa kisha uhifadhi.' : 'No store location data yet. Use GPS or enter details and save.'}
+              {isSw ? 'Hakuna data ya mahali pa duka bado. Nasa GPS ya duka kisha uhifadhi.' : 'No store location data yet. Capture the store GPS, then save.'}
               <div className="mt-2">
-                <button type="button" onClick={() => setMerchantLocation({ latitude: -6.7924, longitude: 39.2083, wardName: '', streetLandmark: '', routeWaypoints: [] })} className="text-emerald-700 font-semibold hover:underline cursor-pointer">
-                  {isSw ? 'Anza kuweka mahali pa duka' : 'Start setting store location'}
+                <button type="button" onClick={handleUseCurrentLocation} disabled={locating} className="text-emerald-700 font-semibold hover:underline cursor-pointer disabled:opacity-60">
+                  {isSw ? '📍 Nasa Location Yangu Sasa (Auto-GPS)' : '📍 Capture My Location Now (Auto-GPS)'}
                 </button>
               </div>
             </div>
           )}
         </section>
       )}
+
+      {canManageMyLocations && <MyLocationsView locale={locale} profile={profile} />}
     </div>
   );
 }

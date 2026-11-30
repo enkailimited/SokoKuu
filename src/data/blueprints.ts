@@ -3324,7 +3324,7 @@ public class SmsNotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onBulkPackageBroken(BulkPackageBrokenEvent event) {
         if (event.merchantPhoneE164() == null || event.merchantPhoneE164().isBlank()) {
-            log.warn("Skipping NextSMS bulk-break alert: missing merchant MSISDN for order={}", event.orderRef8());
+            log.warn("Skipping SMS bulk-break alert: missing merchant MSISDN for order={}", event.orderRef8());
             return;
         }
 
