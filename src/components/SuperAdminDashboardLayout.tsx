@@ -76,12 +76,14 @@ import { OptimizationLabPanel } from './OptimizationLabPanel';
 import { SalesLeadsDashboard } from './SalesLeadsDashboard';
 import { SalesStaffManagement } from './SalesStaffManagement';
 import { AdminDeliveryZonesPanel } from './AdminDeliveryZonesPanel';
+import { AdminFinancePanel } from './AdminFinancePanel';
 import { AdminMonetizationPanel } from './AdminMonetizationPanel';
 import { AdminSupportDeskPanel, SupportOpenCount } from './AdminSupportDeskPanel';
 import { WholesalerEodReconciliation } from './WholesalerEodReconciliation';
 
 export type AdminSectionKey =
   | 'delivery_zones'
+  | 'finance'
   | 'monetization'
   | 'support'
   | 'metrics'
@@ -865,7 +867,20 @@ export function SuperAdminDashboardLayout({
       icon: MapPin,
     },
     {
-      key: 'monetization', labelSw: 'Mapato & Boost', labelEn: 'Service Fees & Ranking', metaSw: 'Ada · Sponsored', metaEn: 'Fees · Sponsored', icon: Tag,
+      key: 'finance',
+      labelSw: 'Fedha za Jukwaa',
+      labelEn: 'Platform Finance',
+      metaSw: 'Mapato · Takwimu',
+      metaEn: 'Revenue · Statistics',
+      icon: BarChart3,
+    },
+    {
+      key: 'monetization',
+      labelSw: 'Mipangilio ya Ada & Ranking',
+      labelEn: 'Fee & Ranking Settings',
+      metaSw: 'Ada · Sponsored',
+      metaEn: 'Fees · Sponsored',
+      icon: Tag,
     },
     {
       key: 'support', labelSw: 'Tiketi za Msaada', labelEn: 'Help Desk', metaSw: 'Dawati la Msaada', metaEn: 'Support Tickets', icon: BellRing,
@@ -1152,6 +1167,7 @@ export function SuperAdminDashboardLayout({
 
         {/* VIEW 2A: REGISTERED MERCHANTS LIST & SETTINGS */}
         {activeSection === 'delivery_zones' && <AdminDeliveryZonesPanel locale={locale} />}
+        {activeSection === 'finance' && <AdminFinancePanel locale={locale} />}
         {activeSection === 'monetization' && <AdminMonetizationPanel locale={locale} />}
         {activeSection === 'support' && <AdminSupportDeskPanel locale={locale} />}
         {activeSection === 'merchants' && <AdminMerchantsDirectoryPanel locale={locale} />}

@@ -40,6 +40,15 @@ export class DeliveryZonesController {
     return this.service.resolve(latitude, longitude, ward, district);
   }
 
+  @Get(':zoneId/order-map')
+  @ApiOperation({
+    summary:
+      'Map and list every order in a zone, grouped by Merchant with buyer details',
+  })
+  orderMap(@Param('zoneId', ParseUUIDPipe) zoneId: string) {
+    return this.service.getOrderMap(zoneId);
+  }
+
   @Post()
   @ApiOperation({ summary: 'Create an official delivery zone' })
   create(@Body() dto: CreateDeliveryZoneDto, @CurrentUser('sub') adminId: string) {

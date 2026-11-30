@@ -28,6 +28,7 @@ import { Role } from '@common/security/roles.enum';
 import { AdminWalletCreditDto, BoostConfigDto, BoostRequestDto, EvpayWebhookDto, FeeConfigDto, ReviewDto, SponsorshipDto, TicketDto, TicketMessageDto, TicketStatusDto, WalletCheckoutDto } from './growth.dto';
 import { IntegerJsonInterceptor } from './integer-json.interceptor';
 import { MonetizationService } from './monetization.service';
+import { PlatformFinanceService } from './platform-finance.service';
 import { MerchantWalletService } from './wallet.service';
 import { SupportReviewsService } from './support-reviews.service';
 
@@ -46,6 +47,28 @@ export class AdminMonetizationController {
     @Body() dto: AdminWalletCreditDto,
     @CurrentUser('sub') id: string,
   ) { return this.service.creditWallet(businessId, dto, id); }
+}
+
+@Controller('api/v1/admin/finance')
+@UseInterceptors(IntegerJsonInterceptor)
+@Roles(Role.SUPER_ADMIN)
+export class AdminFinanceController {
+  constructor(private readonly service: PlatformFinanceService) {}
+
+  @Get('overview')
+  overview() {
+    return this.service.overview();
+  }
+
+  @Get('income')
+  income(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @Query('source', new DefaultValuePipe('ALL')) source: string,
+    @Query('status') status?: string,
+  ) {
+    return this.service.income({ page, limit, source, status });
+  }
 }
 
 @Controller('api/v1/merchant/monetization')

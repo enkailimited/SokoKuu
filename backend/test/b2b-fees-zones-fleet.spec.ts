@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '@common/security/auth.types';
 import { PrismaService } from '@database/prisma.service';
 import { DriverQueueService } from '@modules/12-dispatch/driver-queue.service';
 import { MerchantFleetService } from '@modules/12-dispatch/merchant-fleet.service';
+import { DeliveryZonesService } from '@modules/16-platform-admin/delivery-zones.service';
 import { resolveDeliveryZone } from '@modules/16-platform-admin/zone-resolution';
 import { accrueServiceFee, FEE_CONFIG_ID, isoWeekKey } from '@modules/19-marketplace-growth/service-fee';
 import { MerchantWalletService } from '@modules/19-marketplace-growth/wallet.service';
@@ -276,6 +277,166 @@ describe('Super Admin delivery-zone resolution', () => {
       longitude: 39.244,
     });
     expect(resolved).toEqual(expect.objectContaining({ id: 'zone-1', matchedBy: 'PROXIMITY' }));
+  });
+});
+
+describe('Delivery zone order map', () => {
+  const zone = {
+    id: 'zone-1',
+    code: 'ZONE_KIVULE',
+    name: 'Kanda ya Kivule',
+    country: 'Tanzania',
+    region: 'Dar Es Salaam',
+    district: 'Ilala',
+    centerLatitude: -6.86,
+    centerLongitude: 39.245,
+    radiusKm: 5,
+    coveredWards: ['Kivule'],
+    coveredStreets: ['Magore'],
+    isActive: true,
+  };
+  const buyer = { id: 'buyer-1', fullName: 'Asha Mohamed', phoneE164: '+255712345678' };
+  const driver = { id: 'driver-1', fullName: 'Juma Said' };
+  const seller = {
+    id: 'seller-1',
+    businessName: 'Duka Kivule',
+    smsShortCode: 'DKV01',
+    tier: 'SUPPLIER',
+    ward: 'Kivule',
+    district: 'Ilala',
+    latitude: -6.86,
+    longitude: 39.245,
+    owner: { fullName: 'Mohamed Ali' },
+  };
+
+  function row(overrides: Record<string, unknown> = {}) {
+    return {
+      id: `order-${Object.keys(overrides).length}`,
+      orderRef: 'ABC12345',
+      status: 'PLACED',
+      placedAt: new Date('2026-11-30T08:00:00Z'),
+      expectedTotalTzs: '15000',
+      deliveryFeeTzs: '2000',
+      deliveryZoneWard: null,
+      deliveryZoneId: null,
+      buyer,
+      seller,
+      driver,
+      savedLocation: null,
+      ...overrides,
+    };
+  }
+
+  function serviceWith(orders: ReturnType<typeof row>[]) {
+    const db = {
+      deliveryZone: { findUnique: jest.fn(async () => zone) },
+      order: { findMany: jest.fn(async () => orders) },
+    } as unknown as PrismaService;
+    return new DeliveryZonesService(db);
+  }
+
+  it('includes assigned, saved-location, ward and proximity orders with buyer and Merchant details', async () => {
+    const service = serviceWith([
+      row({
+        id: 'order-assigned',
+        deliveryZoneId: zone.id,
+        savedLocation: {
+          id: 'location-1',
+          label: 'Nyumbani Kivule',
+          zoneWard: 'Kivule',
+          mainRoadName: 'Magore Road',
+          latitude: -6.861,
+          longitude: 39.246,
+          deliveryZoneId: zone.id,
+        },
+      }),
+      row({
+        id: 'order-saved',
+        savedLocation: {
+          id: 'location-2',
+          label: 'Duka Kivule',
+          zoneWard: 'Kivule',
+          mainRoadName: 'Magore Road',
+          latitude: -6.862,
+          longitude: 39.247,
+          deliveryZoneId: zone.id,
+        },
+      }),
+      row({ id: 'order-ward', deliveryZoneWard: 'kivule ' }),
+      row({
+        id: 'order-proximity',
+        savedLocation: {
+          id: 'location-3',
+          label: 'Kivule Station',
+          zoneWard: 'Other Ward',
+          mainRoadName: 'Station Road',
+          latitude: -6.88,
+          longitude: 39.26,
+          deliveryZoneId: null,
+        },
+      }),
+    ]);
+
+    const result = await service.getOrderMap(zone.id);
+
+    expect(result.summary).toEqual(
+      expect.objectContaining({ orderCount: 4, merchantCount: 1, gpsPinnedCount: 4 }),
+    );
+    expect(result.orders.map((order) => order.matchReason)).toEqual([
+      'ASSIGNED',
+      'SAVED_LOCATION',
+      'WARD',
+      'PROXIMITY',
+    ]);
+    expect(result.orders[0]).toEqual(
+      expect.objectContaining({
+        buyer: { userId: buyer.id, fullName: buyer.fullName, phoneE164: buyer.phoneE164 },
+        merchant: expect.objectContaining({ businessName: seller.businessName, smsShortCode: seller.smsShortCode }),
+        pin: expect.objectContaining({ source: 'CUSTOMER', latitude: -6.861 }),
+        expectedTotalTzs: '15000',
+      }),
+    );
+  });
+
+  it('excludes orders outside the zone and groups the rest by Merchant', async () => {
+    const secondSeller = { ...seller, id: 'seller-2', businessName: 'Duka Magore', smsShortCode: 'DMG02' };
+    const service = serviceWith([
+      row({ id: 'order-1', deliveryZoneId: zone.id }),
+      row({ id: 'order-2', deliveryZoneId: zone.id, seller: secondSeller }),
+      row({
+        id: 'order-outside',
+        savedLocation: {
+          id: 'far-location',
+          label: 'Mwanza',
+          zoneWard: 'Mwanza',
+          mainRoadName: '',
+          latitude: -2.5,
+          longitude: 32.9,
+          deliveryZoneId: null,
+        },
+        seller: { ...secondSeller, ward: 'Mwanza', latitude: -2.5, longitude: 32.9 },
+      }),
+    ]);
+
+    const result = await service.getOrderMap(zone.id);
+
+    expect(result.orders.map((order) => order.id)).toEqual(['order-1', 'order-2']);
+    expect(result.groups).toHaveLength(2);
+    expect(result.groups.map((group) => group.merchant.businessProfileId)).toEqual([
+      'seller-1',
+      'seller-2',
+    ]);
+    expect(result.groups[0].orders).toHaveLength(1);
+  });
+
+  it('rejects an unknown zone', async () => {
+    const db = {
+      deliveryZone: { findUnique: jest.fn(async () => null) },
+      order: { findMany: jest.fn() },
+    } as unknown as PrismaService;
+    await expect(new DeliveryZonesService(db).getOrderMap('missing')).rejects.toThrow(
+      'Delivery zone not found.',
+    );
   });
 });
 
