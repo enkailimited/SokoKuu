@@ -28,6 +28,7 @@ import { InventoryAndUnitManager } from './components/InventoryAndUnitManager';
 import { HybridAnalyticsDashboard } from './components/HybridAnalyticsDashboard';
 import { FullPageMarketplaceMap } from './components/FullPageMarketplaceMap';
 import { MerchantRouteBatchMapView } from './components/MerchantRouteBatchMapView';
+import { DeliveryZoneOrderMapPanel } from './components/DeliveryZoneOrderMapPanel';
 import { OrderCareOverlay } from './components/OrderCareOverlay';
 import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
 import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
@@ -117,6 +118,7 @@ function SinglePlatformShell() {
         saved === 'pos' ||
         saved === 'orders' ||
         saved === 'route-batches' ||
+        saved === 'zone-map' ||
         saved === 'inventory' ||
         saved === 'warehouse' ||
         saved === 'reports' ||
@@ -815,6 +817,10 @@ function SinglePlatformShell() {
                     <MerchantRouteBatchMapView locale={locale} />
                   )}
 
+                  {merchantView === 'zone-map' && (
+                    <DeliveryZoneOrderMapPanel locale={locale} apiBase="shared" />
+                  )}
+
                   {merchantView === 'map' && activeProfile.role === 'RETAILER' && (
                     <FullPageMarketplaceMap
                       locale={locale}
@@ -828,7 +834,10 @@ function SinglePlatformShell() {
               )}
 
               {activeProfile.role === 'DRIVER' && (
-                <MobileDriverReceiptCard locale={locale} />
+                <>
+                  <MobileDriverReceiptCard locale={locale} />
+                  <DeliveryZoneOrderMapPanel locale={locale} apiBase="shared" />
+                </>
               )}
 
               {activeProfile.role === 'SALES_STAFF' && (

@@ -26,12 +26,14 @@ export function haversineKm(
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-const normalize = (value: string | null | undefined): string =>
+export const normalizeZoneText = (value: string | null | undefined): string =>
   (value ?? '')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toLowerCase();
+
+const normalize = normalizeZoneText;
 
 /**
  * Resolves a coordinate (and optional ward/district) to the nearest active

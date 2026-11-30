@@ -95,6 +95,7 @@ export type MerchantNavView =
   | 'pos'
   | 'orders'
   | 'route-batches'
+  | 'zone-map'
   | 'inventory'
   | 'warehouse'
   | 'reports'
@@ -873,6 +874,7 @@ export function BrandedAppBarWithAlerts({
                     { key: 'pos', label: 'POS' },
                     { key: 'orders', label: isSw ? 'Oda' : 'Orders' },
                     { key: 'route-batches', label: isSw ? 'Ramani ya Route' : 'Route Map' },
+                    { key: 'zone-map', label: isSw ? 'Ramani ya Kanda' : 'Zone Map' },
                     { key: 'inventory', label: isSw ? 'Hifadhi' : 'Inventory' },
                     { key: 'warehouse', label: isSw ? 'Ghala' : 'Warehouse' },
                     { key: 'reports', label: isSw ? 'Ripoti' : 'Reports' },
@@ -1463,6 +1465,7 @@ export function BrandedAppBarWithAlerts({
                       { key: 'pos', label: isSw ? 'POS Mauzo' : 'POS Register' },
                       { key: 'orders', label: isSw ? 'Oda & Usafirishaji' : 'Orders & Dispatch' },
                       { key: 'route-batches', label: isSw ? 'Ramani ya Oda & Batch za Route' : 'Order Map & Route Batches' },
+                      { key: 'zone-map', label: isSw ? 'Ramani ya Oda za Kanda' : 'Zone Order Map' },
                       { key: 'inventory', label: isSw ? 'Hifadhi & Bei' : 'Inventory & Pricing' },
                       { key: 'warehouse', label: isSw ? 'Ghala & Kupokea' : 'Warehouse & Receiving' },
                       { key: 'reports', label: isSw ? 'Ripoti & Mauzo' : 'Reports & Analytics' },

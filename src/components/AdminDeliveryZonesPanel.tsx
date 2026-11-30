@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Locale } from '../data/i18n';
 import { SokoApiClient } from '../services/sokoApiClient';
+import { DeliveryZoneOrderMapPanel } from './DeliveryZoneOrderMapPanel';
 import {
   estimateTanzaniaStreetPoint,
   estimateTanzaniaWardPoint,
@@ -83,6 +84,7 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
     district: '',
   });
   const [resolved, setResolved] = useState<unknown>(null);
+  const [mapZoneId, setMapZoneId] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -803,6 +805,13 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                   <td className="space-x-2">
                     <button
                       type="button"
+                      className="text-xs font-semibold text-[#0054A6]"
+                      onClick={() => setMapZoneId(zone.id)}
+                    >
+                      {sw ? 'Ramani' : 'Map'}
+                    </button>
+                    <button
+                      type="button"
                       className="text-xs font-semibold text-emerald-700"
                       disabled={busy}
                       onClick={() => void edit(zone)}
@@ -837,6 +846,13 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
           )}
         </div>
       </div>
+
+      <DeliveryZoneOrderMapPanel
+        locale={locale}
+        zones={zones}
+        initialZoneId={mapZoneId}
+        apiBase="admin"
+      />
     </div>
   );
 }
