@@ -63,6 +63,27 @@ export interface WalletTransaction {
   metadata?: Record<string, unknown>;
 }
 export interface BoostConfig { isSponsoredBoostEnabled: boolean; organicVelocityWeight: number; proximityWeight: number; sponsoredBoostWeight: number; dailySponsorshipPriceTzs: string; weeklySponsorshipPriceTzs: string; dailyBoostMultiplier: number; weeklyBoostMultiplier: number }
+export interface SponsorshipPlan {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  durationDays: number;
+  priceTzs: string;
+  boostMultiplier: number;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface MerchantMonetizationSummary {
+  feeConfig: FeeConfig;
+  boostConfig: BoostConfig;
+  accruedTotalTzs: string;
+  orderCount: number;
+  sponsorships: Sponsorship[];
+  plans: SponsorshipPlan[];
+}
 export interface Sponsorship { id: string; businessProfileId: string; tierCode: string; status: string; amountPaidTzs: string; startsAt: string; expiresAt: string; boostMultiplier: number; merchant?: { businessName: string } }
 export interface SupportOrder { id: string; orderRef: string; status: string; buyerUserId: string; driverUserId: string | null; seller: { businessName: string; logoCdnUrl: string | null }; review: { id: string } | null }
 

@@ -8,6 +8,7 @@ import { MerchantWalletService } from '@modules/19-marketplace-growth/wallet.ser
 import { grossUpAmount } from '@modules/19-marketplace-growth/wallet-billing';
 
 const BUSINESS_ID = '00000000-0000-4000-8000-0000000000dd';
+const PLAN_ID = '00000000-0000-4000-8000-000000000003';
 const WEBHOOK_SECRET = 'evpay_webhook_shared_secret_1234';
 const API_KEY = 'evpay_sandbox_api_key_1234';
 
@@ -52,6 +53,20 @@ describe('Merchant wallet: exact whole-TZS gross-up', () => {
 describe('Merchant wallet: Evpay checkout', () => {
   function checkoutService(configOverrides: Record<string, string> = {}) {
     const create = jest.fn(async ({ data }: any) => ({ id: 'wallet-tx-1', ...data }));
+    const planFindUnique = jest.fn(async () => ({
+      id: PLAN_ID,
+      code: 'DAILY_BOOST',
+      name: 'Boost ya Siku',
+      description: 'Siku moja',
+      durationDays: 1,
+      priceTzs: 2000n,
+      boostMultiplier: 2,
+      isActive: true,
+    }));
+    const sponsorshipCreate = jest.fn(async ({ data }: any) => ({
+      id: 'sponsorship-1',
+      ...data,
+    }));
     const tx = {
       platformServiceFeeConfig: {
         findUniqueOrThrow: jest.fn(async () => ({
@@ -62,13 +77,29 @@ describe('Merchant wallet: Evpay checkout', () => {
           gatewayFeeBps: 200,
         })),
       },
+      platformBoostConfig: {
+        findUniqueOrThrow: jest.fn(async () => ({
+          isSponsoredBoostEnabled: true,
+          dailySponsorshipPriceTzs: 2000n,
+          weeklySponsorshipPriceTzs: 15000n,
+          dailyBoostMultiplier: 2,
+          weeklyBoostMultiplier: 2,
+        })),
+      },
+      platformSponsorshipPlan: { findUnique: planFindUnique },
+      merchantSponsorship: { create: sponsorshipCreate },
       merchantWalletTransaction: { create },
     };
     const db = {
       runInTransaction: jest.fn(async (_level: string, cb: (t: any) => any) => cb(tx)),
       merchantWalletTransaction: { update: jest.fn(async () => ({})) },
     } as unknown as PrismaService;
-    return { service: new MerchantWalletService(db, configService(configOverrides)), create };
+    return {
+      service: new MerchantWalletService(db, configService(configOverrides)),
+      create,
+      planFindUnique,
+      sponsorshipCreate,
+    };
   }
 
   it('stores the grossed-up payable amount and transparent gateway fee', async () => {
@@ -89,6 +120,79 @@ describe('Merchant wallet: Evpay checkout', () => {
     }));
     expect(result.provider.mode).toBe('SIMULATED');
     expect(result.provider.status).toBe('PENDING');
+  });
+
+  it('uses the Admin-prepared plan price, duration and multiplier for boost checkout', async () => {
+    const { service, create, planFindUnique, sponsorshipCreate } = checkoutService();
+    planFindUnique.mockResolvedValueOnce({
+      id: PLAN_ID,
+      code: 'DAILY_BOOST',
+      name: 'Boost ya Siku',
+      description: 'Siku moja',
+      durationDays: 1,
+      priceTzs: 2000n,
+      boostMultiplier: 4,
+      isActive: true,
+    });
+
+    await service.checkout(BUSINESS_ID, {
+      purpose: 'DAILY_BOOST',
+      baseAmountTzs: '2000',
+      mnoNetwork: 'MPESA',
+      payerPhoneE164: '+255712345678',
+      planId: PLAN_ID,
+    });
+
+    expect(sponsorshipCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      businessProfileId: BUSINESS_ID,
+      tierCode: 'DAILY_BOOST',
+      amountPaidTzs: 2000n,
+      status: 'PENDING_PAYMENT',
+      boostMultiplier: 4,
+    }) });
+    const sponsorshipData = sponsorshipCreate.mock.calls[0][0].data;
+    expect(sponsorshipData.expiresAt.getTime() - sponsorshipData.startsAt.getTime()).toBe(86400000);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      txType: 'SPONSORED_BOOST',
+      baseAmountTzs: 2000n,
+      gatewayFeeTzs: 41n,
+      metadata: expect.objectContaining({
+        planId: PLAN_ID,
+        planCode: 'DAILY_BOOST',
+        planDurationDays: 1,
+        sponsorshipId: 'sponsorship-1',
+      }),
+    }) }));
+  });
+
+  it('rejects a plan when the price does not match or the purpose does not fit its duration', async () => {
+    const wrongPrice = checkoutService();
+    await expect(wrongPrice.service.checkout(BUSINESS_ID, {
+      purpose: 'DAILY_BOOST',
+      baseAmountTzs: '3000',
+      mnoNetwork: 'MPESA',
+      payerPhoneE164: '+255712345678',
+      planId: PLAN_ID,
+    })).rejects.toThrow('Plan price is TZS 2000');
+
+    const wrongPurpose = checkoutService();
+    wrongPurpose.planFindUnique.mockResolvedValueOnce({
+      id: PLAN_ID,
+      code: 'WEEKLY_BOOST',
+      name: 'Boost ya Wiki',
+      description: 'Wiki nzima',
+      durationDays: 7,
+      priceTzs: 15000n,
+      boostMultiplier: 2,
+      isActive: true,
+    });
+    await expect(wrongPurpose.service.checkout(BUSINESS_ID, {
+      purpose: 'DAILY_BOOST',
+      baseAmountTzs: '15000',
+      mnoNetwork: 'MPESA',
+      payerPhoneE164: '+255712345678',
+      planId: PLAN_ID,
+    })).rejects.toThrow('Plan requires WEEKLY_BOOST');
   });
 });
 
@@ -198,6 +302,26 @@ describe('Merchant wallet: idempotent Evpay webhook settlement', () => {
     expect(failedBoost.sponsorshipUpdate).not.toHaveBeenCalled();
     expect(failedBoost.audit).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ eventType: 'EVPAY_PAYMENT_FAILED' }),
+    }));
+  });
+
+  it('records the prepared plan reference when a boost payment completes', async () => {
+    const planned = webhookService({
+      purpose: 'WEEKLY_BOOST',
+      metadata: {
+        sponsorshipId: 'sponsorship-1',
+        planId: PLAN_ID,
+        planCode: 'WEEKLY_BOOST',
+      },
+    });
+
+    await planned.service.handleWebhook(completed);
+
+    expect(planned.audit).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventType: 'EVPAY_BOOST_PAYMENT_COMPLETED',
+        details: expect.objectContaining({ planId: PLAN_ID, planCode: 'WEEKLY_BOOST' }),
+      }),
     }));
   });
 });

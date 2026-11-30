@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SokoApiClient } from '../services/sokoApiClient';
 import type { Locale } from '../data/i18n';
 import {
@@ -8,27 +8,70 @@ import {
   growthCard as card,
   growthError,
   growthInput as input,
+  SponsorshipPlan,
 } from './growth-shared';
+
+type PlanDraft = {
+  planId: string;
+  code: string;
+  name: string;
+  description: string;
+  durationDays: number;
+  priceTzs: string;
+  boostMultiplier: number;
+  isActive: boolean;
+  sortOrder: number;
+};
+
+const EMPTY_PLAN_DRAFT: PlanDraft = {
+  planId: '',
+  code: '',
+  name: '',
+  description: '',
+  durationDays: 1,
+  priceTzs: '2000',
+  boostMultiplier: 2,
+  isActive: true,
+  sortOrder: 0,
+};
+
+function toPlanDraft(plan: SponsorshipPlan): PlanDraft {
+  return {
+    planId: plan.id,
+    code: plan.code,
+    name: plan.name,
+    description: plan.description ?? '',
+    durationDays: plan.durationDays,
+    priceTzs: plan.priceTzs,
+    boostMultiplier: plan.boostMultiplier,
+    isActive: plan.isActive,
+    sortOrder: plan.sortOrder,
+  };
+}
 
 export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
   const sw = locale === 'sw';
   const [fee, setFee] = useState<FeeConfig>();
   const [boost, setBoost] = useState<BoostConfig>();
+  const [plans, setPlans] = useState<SponsorshipPlan[]>([]);
+  const [planDraft, setPlanDraft] = useState<PlanDraft>(EMPTY_PLAN_DRAFT);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
 
-  async function load() {
-    const [feeResponse, boostResponse] = await Promise.all([
+  const load = useCallback(async () => {
+    const [feeResponse, boostResponse, planResponse] = await Promise.all([
       SokoApiClient.get<{ config: FeeConfig }>('/admin/monetization/service-fees'),
       SokoApiClient.get<{ config: BoostConfig }>('/admin/monetization/search-boost'),
+      SokoApiClient.get<SponsorshipPlan[]>('/admin/monetization/sponsorship-plans'),
     ]);
     setFee(feeResponse.config);
     setBoost(boostResponse.config);
-  }
+    setPlans(planResponse);
+  }, []);
 
   useEffect(() => {
     void load().catch((error: unknown) => setNotice(growthError(error)));
-  }, []);
+  }, [load]);
 
   async function run(key: string, task: () => Promise<unknown>) {
     setBusy((current) => ({ ...current, [key]: true }));
@@ -37,8 +80,10 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
       await task();
       await load();
       setNotice(sw ? 'Imehifadhiwa.' : 'Saved.');
+      return true;
     } catch (error) {
       setNotice(growthError(error));
+      return false;
     } finally {
       setBusy((current) => ({ ...current, [key]: false }));
     }
@@ -58,6 +103,19 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
           isBuyerFeeEnabled: mode !== 'SELLER',
         }
       : current);
+  }
+
+  function planPayload() {
+    return {
+      code: planDraft.code.trim(),
+      name: planDraft.name.trim(),
+      description: planDraft.description.trim() || undefined,
+      durationDays: planDraft.durationDays,
+      priceTzs: planDraft.priceTzs,
+      boostMultiplier: planDraft.boostMultiplier,
+      isActive: planDraft.isActive,
+      sortOrder: planDraft.sortOrder,
+    };
   }
 
   if (!fee || !boost) {
@@ -313,8 +371,8 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
           {(['dailySponsorshipPriceTzs', 'weeklySponsorshipPriceTzs'] as const).map((key, index) => (
             <label key={key}>
               {sw
-                ? index ? 'Bei ya wiki (TZS)' : 'Bei ya siku (TZS)'
-                : index ? 'Weekly price (TZS)' : 'Daily price (TZS)'}
+                ? index ? 'Bei ya kale ya wiki (TZS)' : 'Bei ya kale ya siku (TZS)'
+                : index ? 'Legacy weekly price (TZS)' : 'Legacy daily price (TZS)'}
               <input
                 className={input}
                 required
@@ -332,15 +390,15 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
                     'Uzito wa oda na huduma',
                     'Uzito wa ukaribu',
                     'Uzito wa Sponsored',
-                    'Nguvu ya siku',
-                    'Nguvu ya wiki',
+                    'Nguvu ya siku (kale)',
+                    'Nguvu ya wiki (kale)',
                   ]
                 : [
                     'Order performance weight',
                     'Proximity weight',
                     'Sponsored weight',
-                    'Daily multiplier',
-                    'Weekly multiplier',
+                    'Legacy daily multiplier',
+                    'Legacy weekly multiplier',
                   ])[index]}
               <input
                 className={input}
@@ -355,10 +413,216 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
             </label>
           ))}
         </div>
+        <p className="text-xs text-slate-500">
+          {sw
+            ? 'Bei na nguvu za kale zinatumika kwa ombi la zamani. Malipo mapya ya dashboard hutumia vifurushi vilivyoandaliwa hapa chini.'
+            : 'Legacy prices and multipliers remain for the older request flow. New dashboard payments use the prepared plans below.'}
+        </p>
         <button className={button} disabled={busy.boost}>
           {busy.boost ? (sw ? 'Inahifadhi…' : 'Saving…') : sw ? 'Hifadhi' : 'Save'}
         </button>
       </form>
+
+      <section className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold">
+              {sw ? 'Vifurushi vya Sponsor vilivyoandaliwa' : 'Prepared Sponsorship plans'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {sw
+                ? 'Merchant huchagua kifurushi kwenye dashboard na kulipa. Siku 7 au zaidi huhesabiwa kama wiki.'
+                : 'Merchants choose a plan on their dashboard and pay. 7 days or more is treated as a weekly plan.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="text-xs font-semibold text-emerald-700"
+            onClick={() => setPlanDraft(EMPTY_PLAN_DRAFT)}
+          >
+            + {sw ? 'Kifurushi kipya' : 'New plan'}
+          </button>
+        </div>
+
+        {plans.length === 0 ? (
+          <p role="status" className="text-sm text-slate-500">
+            {sw ? 'Hakuna vifurushi bado.' : 'No plans yet.'}
+          </p>
+        ) : (
+          <div className="overflow-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">{sw ? 'Kifurushi' : 'Plan'}</th>
+                  <th className="px-3 py-2">{sw ? 'Muda' : 'Duration'}</th>
+                  <th className="px-3 py-2">TZS</th>
+                  <th className="px-3 py-2">Boost</th>
+                  <th className="px-3 py-2">{sw ? 'Hali' : 'Status'}</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {plans.map((plan) => (
+                  <tr key={plan.id} className="border-t border-slate-100">
+                    <td className="px-3 py-2">
+                      <p className="font-semibold text-slate-900">{plan.name}</p>
+                      <p className="text-[10px] text-slate-500">{plan.code}</p>
+                    </td>
+                    <td className="px-3 py-2">{plan.durationDays}</td>
+                    <td className="px-3 py-2">{plan.priceTzs}</td>
+                    <td className="px-3 py-2">×{plan.boostMultiplier}</td>
+                    <td className="px-3 py-2">
+                      {plan.isActive
+                        ? sw ? 'Inapatikana' : 'Active'
+                        : sw ? 'Imezimwa' : 'Inactive'}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        className="font-semibold text-emerald-700"
+                        onClick={() => setPlanDraft(toPlanDraft(plan))}
+                      >
+                        {sw ? 'Hariri' : 'Edit'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <form
+          className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void (async () => {
+              const saved = await run('plan', async () => {
+                if (planDraft.planId) {
+                  await SokoApiClient.patch(
+                    `/admin/monetization/sponsorship-plans/${planDraft.planId}`,
+                    planPayload(),
+                  );
+                } else {
+                  await SokoApiClient.post('/admin/monetization/sponsorship-plans', planPayload());
+                }
+              });
+              if (saved) setPlanDraft(EMPTY_PLAN_DRAFT);
+            })();
+          }}
+        >
+          <label className="block">
+            {sw ? 'Kodi (bila nafasi)' : 'Code (no spaces)'}
+            <input
+              className={input}
+              required
+              pattern="[a-zA-Z][A-Za-z0-9_]{1,31}"
+              value={planDraft.code}
+              onChange={(event) => setPlanDraft({ ...planDraft, code: event.target.value })}
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Jina' : 'Name'}
+            <input
+              className={input}
+              required
+              maxLength={120}
+              value={planDraft.name}
+              onChange={(event) => setPlanDraft({ ...planDraft, name: event.target.value })}
+            />
+          </label>
+          <label className="block sm:col-span-2">
+            {sw ? 'Maelezo' : 'Description'}
+            <input
+              className={input}
+              maxLength={240}
+              value={planDraft.description}
+              onChange={(event) => setPlanDraft({ ...planDraft, description: event.target.value })}
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Siku' : 'Duration (days)'}
+            <input
+              className={input}
+              type="number"
+              required
+              min={1}
+              max={365}
+              step={1}
+              value={planDraft.durationDays}
+              onChange={(event) =>
+                setPlanDraft({ ...planDraft, durationDays: Number(event.target.value) })
+              }
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Bei (TZS)' : 'Price (TZS)'}
+            <input
+              className={input}
+              required
+              inputMode="numeric"
+              pattern="[0-9]{1,12}"
+              value={planDraft.priceTzs}
+              onChange={(event) => setPlanDraft({ ...planDraft, priceTzs: event.target.value })}
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Nguvu ya Boost' : 'Boost multiplier'}
+            <input
+              className={input}
+              type="number"
+              required
+              min={1}
+              max={100}
+              step={1}
+              value={planDraft.boostMultiplier}
+              onChange={(event) =>
+                setPlanDraft({ ...planDraft, boostMultiplier: Number(event.target.value) })
+              }
+            />
+          </label>
+          <label className="block">
+            {sw ? 'Pangilio' : 'Sort order'}
+            <input
+              className={input}
+              type="number"
+              required
+              min={0}
+              max={9999}
+              step={1}
+              value={planDraft.sortOrder}
+              onChange={(event) =>
+                setPlanDraft({ ...planDraft, sortOrder: Number(event.target.value) })
+              }
+            />
+          </label>
+          <label className="flex items-center gap-3 sm:col-span-2">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={planDraft.isActive}
+              onChange={(event) => setPlanDraft({ ...planDraft, isActive: event.target.checked })}
+            />
+            {sw ? 'Kifurushi kinapatikana kwa Merchant' : 'Plan available to Merchants'}
+          </label>
+          <div className="flex flex-wrap gap-3 sm:col-span-2">
+            <button className={button} disabled={busy.plan}>
+              {busy.plan
+                ? sw ? 'Inahifadhi…' : 'Saving…'
+                : planDraft.planId
+                  ? sw ? 'Hifadhi mabadiliko' : 'Save changes'
+                  : sw ? 'Ongeza kifurushi' : 'Add plan'}
+            </button>
+            <button
+              type="button"
+              className="text-xs font-semibold text-slate-500"
+              onClick={() => setPlanDraft(EMPTY_PLAN_DRAFT)}
+            >
+              {sw ? 'Futa fomu' : 'Clear form'}
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

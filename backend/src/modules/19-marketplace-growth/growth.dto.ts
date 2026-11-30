@@ -28,6 +28,17 @@ export class BoostConfigDto {
 export class BoostRequestDto {
   @IsIn(['DAILY_BOOST', 'WEEKLY_BOOST']) tierCode!: string;
 }
+export class SponsorshipPlanDto {
+  @IsOptional() @IsUUID() planId?: string;
+  @Matches(/^[a-zA-Z][A-Za-z0-9_]{1,31}$/) code!: string;
+  @IsString() @Matches(/\S/) @MaxLength(120) name!: string;
+  @IsOptional() @IsString() @MaxLength(240) description?: string;
+  @IsInt() @Min(1) @Max(365) durationDays!: number;
+  @Matches(/^\d{1,12}$/) priceTzs!: string;
+  @IsInt() @Min(1) @Max(100) boostMultiplier!: number;
+  @IsOptional() @IsBoolean() isActive?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(9999) sortOrder?: number;
+}
 export class SponsorshipDto {
   @IsOptional() @IsUUID() sponsorshipId?: string;
   @IsUUID() businessProfileId!: string;
@@ -67,6 +78,7 @@ export class WalletCheckoutDto {
   @IsOptional() @IsUUID() orderId?: string;
   @IsOptional() @IsIn(['SELLER', 'BUYER']) partySide?: string;
   @IsOptional() @Matches(/^\d{4}-W\d{2}$/) billingWeekKey?: string;
+  @IsOptional() @IsUUID() planId?: string;
 }
 
 export class EvpayWebhookDto {

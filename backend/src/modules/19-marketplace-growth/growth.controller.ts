@@ -25,7 +25,7 @@ import {
 } from '@common/security/decorators';
 import { EvpayWebhookGuard } from '@common/security/evpay-webhook.guard';
 import { Role } from '@common/security/roles.enum';
-import { AdminWalletCreditDto, BoostConfigDto, BoostRequestDto, EvpayWebhookDto, FeeConfigDto, ReviewDto, SponsorshipDto, TicketDto, TicketMessageDto, TicketStatusDto, WalletCheckoutDto } from './growth.dto';
+import { AdminWalletCreditDto, BoostConfigDto, BoostRequestDto, EvpayWebhookDto, FeeConfigDto, ReviewDto, SponsorshipDto, SponsorshipPlanDto, TicketDto, TicketMessageDto, TicketStatusDto, WalletCheckoutDto } from './growth.dto';
 import { IntegerJsonInterceptor } from './integer-json.interceptor';
 import { MonetizationService } from './monetization.service';
 import { PlatformFinanceService } from './platform-finance.service';
@@ -42,6 +42,13 @@ export class AdminMonetizationController {
   @Get('search-boost') boosts() { return this.service.boosts(); }
   @Patch('search-boost') updateBoosts(@Body() dto: BoostConfigDto, @CurrentUser('sub') id: string) { return this.service.updateBoosts(dto,id); }
   @Post('sponsorships') sponsorship(@Body() dto: SponsorshipDto, @CurrentUser('sub') id: string) { return this.service.sponsorship(dto,id); }
+  @Get('sponsorship-plans') plans() { return this.service.sponsorshipPlans(); }
+  @Post('sponsorship-plans') createPlan(@Body() dto: SponsorshipPlanDto, @CurrentUser('sub') id: string) { return this.service.saveSponsorshipPlan(dto,id); }
+  @Patch('sponsorship-plans/:planId') updatePlan(
+    @Param('planId', ParseUUIDPipe) planId: string,
+    @Body() dto: SponsorshipPlanDto,
+    @CurrentUser('sub') id: string,
+  ) { return this.service.saveSponsorshipPlan({ ...dto, planId }, id); }
   @Post('merchants/:businessId/credit-wallet') creditWallet(
     @Param('businessId', ParseUUIDPipe) businessId: string,
     @Body() dto: AdminWalletCreditDto,
@@ -83,7 +90,9 @@ export class MerchantMonetizationController {
 
 @Controller('api/v1/merchant/wallet')
 @UseInterceptors(IntegerJsonInterceptor)
-@Roles(Role.SUPPLIER, Role.WHOLESALER)
+// Retail Dukas are exempt from service fees, but they may still buy a
+// prepared Sponsored Boost plan from their dashboard.
+@Roles(Role.SUPPLIER, Role.WHOLESALER, Role.RETAILER)
 @TenantScoped()
 export class MerchantWalletController {
   constructor(private readonly service: MerchantWalletService) {}
