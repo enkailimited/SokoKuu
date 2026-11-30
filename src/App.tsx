@@ -28,6 +28,7 @@ import { InventoryAndUnitManager } from './components/InventoryAndUnitManager';
 import { HybridAnalyticsDashboard } from './components/HybridAnalyticsDashboard';
 import { FullPageMarketplaceMap } from './components/FullPageMarketplaceMap';
 import { MerchantRouteBatchMapView } from './components/MerchantRouteBatchMapView';
+import { OrderCareOverlay } from './components/OrderCareOverlay';
 import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
 import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
 import { ProfileEditView, SettingsView } from './components/AccountPages';
@@ -603,6 +604,7 @@ function SinglePlatformShell() {
         </div>
       )}
 
+      <OrderCareOverlay key={activeProfile.userId} locale={locale} userId={activeProfile.userId} role={activeProfile.role} />
       <BrandedAppBarWithAlerts
         locale={locale}
         activeProfile={activeProfile}

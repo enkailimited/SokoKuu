@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { t, type Locale } from '../i18n';
+import { MerchantReviewBadge } from './BoltOrderRatingModal';
 import { resolveBackendImageUrl } from '../lib/sokoProductImage';
 import {
   SokoApiClient,
@@ -58,6 +59,10 @@ interface MissingMerchantItem {
 }
 
 interface DiscoveredMerchantCard {
+  isSponsored?: boolean;
+  rankBadge?: string | null;
+  averageRating?: number;
+  totalReviewsCount?: number;
   merchantId: string;
   businessName: string;
   storeImageUrl: string;
@@ -459,6 +464,9 @@ export function SokoniOrderDiscoveryView({
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                         {merchant.businessName}
                       </h3>
+                      {merchant.isSponsored && <span className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-800">Sponsored</span>}
+                      {merchant.rankBadge === 'Top Seller' && <span className="text-xs text-emerald-700">{isSw ? 'Muuzaji Bora' : 'Top Seller'}</span>}
+                      <MerchantReviewBadge businessId={merchant.merchantId} averageRating={merchant.averageRating} totalReviewsCount={merchant.totalReviewsCount} locale={locale} />
                       {merchant.isFreeDeliveryEnabled && (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15AC49]">
                           <Truck className="w-3 h-3" aria-hidden="true" />

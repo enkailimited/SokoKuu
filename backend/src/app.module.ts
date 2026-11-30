@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { GrowthModule } from './modules/19-marketplace-growth/growth.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -74,6 +75,7 @@ import { ImageKitUploadModule } from '@modules/18-uploads/imagekit-upload.module
     PlatformAdminModule,
     SupplierModule,
     ImageKitUploadModule,
+    GrowthModule,
   ],
   providers: [
     {

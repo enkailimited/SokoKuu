@@ -146,9 +146,10 @@ describe('Localization Preferences, Smart Merchant Discovery & Batch Order Modes
             },
           ]),
         },
+        platformBoostConfig: { findUniqueOrThrow: jest.fn(async () => ({ isSponsoredBoostEnabled: true, proximityWeight: 35, organicVelocityWeight: 40, sponsoredBoostWeight: 100 })) },
         $queryRaw: jest.fn(async () => [
-          { id: merchantPartialId, distance_km: 1.5 },
-          { id: merchantFullId, distance_km: 3.1 },
+          { id: merchantPartialId, distance_km: 1.5, averageRating: 5, totalReviewsCount: 0, completedDay: 0, completedWeek: 0, terminalWeek: 0, multiplier: 0 },
+          { id: merchantFullId, distance_km: 3.1, averageRating: 4.9, totalReviewsCount: 20, completedDay: 20, completedWeek: 80, terminalWeek: 80, multiplier: 2 },
         ]),
         product: {
           findMany: jest.fn(async () => [
@@ -248,7 +249,7 @@ describe('Localization Preferences, Smart Merchant Discovery & Batch Order Modes
       );
 
       expect(res.matchedMerchantsCount).toBe(2);
-      // Kariakoo Hub carries both items -> ranked first despite larger distance
+      // Paid, high-performing Kariakoo Hub ranks first despite larger distance.
       expect(res.merchants[0].merchantId).toBe(merchantFullId);
       expect(res.merchants[0].matchedItems).toHaveLength(2);
       expect(res.merchants[0].missingItems).toHaveLength(0);

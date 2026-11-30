@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 
 export const NEXTSMS_GATEWAY_SECURITY_NAME = 'nextsms-gateway-token';
+export const EVPAY_WEBHOOK_SECURITY_NAME = 'evpay-webhook-hmac';
 
 export function buildSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
   return new DocumentBuilder()
@@ -28,6 +29,15 @@ export function buildSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
       },
       NEXTSMS_GATEWAY_SECURITY_NAME,
     )
+    .addApiKey(
+      {
+        type: 'apiKey',
+        in: 'header',
+        name: 'X-Evpay-Signature',
+        description: 'HMAC-SHA256 signature of the raw Evpay webhook body',
+      },
+      EVPAY_WEBHOOK_SECURITY_NAME,
+    )
     .addTag('Health', 'Liveness & readiness probes (PostgreSQL, PostGIS, Redis)')
     .addTag('Identity', 'Authentication, JWT rotation, and user sessions')
     .addTag('Authorization', 'RBAC policies and tenant permission introspection')
@@ -42,7 +52,7 @@ export function buildSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
     .addTag('CoD Verification', 'Single-use SKQR tokens and isolated Dual-PIN doorstep closure')
     .addTag('Dispatch', 'Driver fleet queue, PIN allocation, and delivery tracking')
     .addTag('Notifications', 'STOMP/Socket.IO real-time alerts, VAPID Web Push, outbound NextSMS')
-    .addTag('Webhooks', 'Inbound NextSMS compact SMS webhook receiver')
+    .addTag('Webhooks', 'Inbound NextSMS compact SMS and Evpay MNO payment webhook receivers')
     .addTag('Audit & Compliance', 'Dispatch audit traces, deconstruction logs, 3-strike fraud')
     .addTag('Platform Administration', 'Super Admin Merchant Directory (Wafanyabiashara & Mipangilio), Leads CRM, and Architecture Vault')
     .build();

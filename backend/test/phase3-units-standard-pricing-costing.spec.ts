@@ -614,6 +614,7 @@ describe('Phase 3: Centralized Product Units, Versioned Standard Pricing & Purch
     };
 
     const codTx = {
+      platformServiceFeeConfig: { findUnique: jest.fn(async () => ({ isEnabled: false })) },
       $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
         const sql = strings.join(' ');
         if (sql.includes('FROM orders')) {

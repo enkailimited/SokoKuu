@@ -1,0 +1,328 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '@database/prisma.service';
+import { BOOST_CONFIG_ID, FEE_CONFIG_ID } from './service-fee';
+import { EvpayWebhookDto, WalletCheckoutDto } from './growth.dto';
+import { createWalletTxRef, grossUpAmount, isBoostPurpose } from './wallet-billing';
+
+function metadataRecord(value: Prisma.JsonValue): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+@Injectable()
+export class MerchantWalletService {
+  private readonly logger = new Logger(MerchantWalletService.name);
+
+  constructor(
+    private readonly db: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  async summary(businessProfileId: string, page = 1, limit = 20) {
+    const safePage = Math.min(Math.max(page, 1), 10000);
+    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    const [config, profile, unbilled, total, transactions] = await Promise.all([
+      this.db.platformServiceFeeConfig.findUniqueOrThrow({ where: { id: FEE_CONFIG_ID } }),
+      this.db.businessProfile.findUniqueOrThrow({
+        where: { id: businessProfileId },
+        select: { serviceWalletBalanceTzs: true },
+      }),
+      this.db.merchantServiceFeeEntry.aggregate({
+        where: { businessProfileId, settlementStatus: 'UNBILLED' },
+        _sum: { totalFeeTzs: true },
+        _count: true,
+      }),
+      this.db.merchantWalletTransaction.count({ where: { businessProfileId } }),
+      this.db.merchantWalletTransaction.findMany({
+        where: { businessProfileId },
+        orderBy: { createdAt: 'desc' },
+        skip: (safePage - 1) * safeLimit,
+        take: safeLimit,
+      }),
+    ]);
+
+    return {
+      serviceWalletBalanceTzs: profile.serviceWalletBalanceTzs,
+      unbilledFeesTzs: unbilled._sum.totalFeeTzs ?? 0n,
+      unbilledOrderCount: unbilled._count,
+      config: {
+        isEnabled: config.isEnabled,
+        feePerUnitTzs: config.feePerUnitTzs,
+        minPaymentThresholdTzs: config.minPaymentThresholdTzs,
+        passThroughGatewayFee: config.passThroughGatewayFee,
+        gatewayFeeBps: config.gatewayFeeBps,
+      },
+      transactions,
+      page: safePage,
+      limit: safeLimit,
+      total,
+    };
+  }
+
+  async checkout(businessProfileId: string, dto: WalletCheckoutDto) {
+    const baseAmountTzs = BigInt(dto.baseAmountTzs);
+    if (baseAmountTzs <= 0n) {
+      throw new BadRequestException('Base amount must be greater than zero.');
+    }
+
+    const walletTx = await this.db.runInTransaction('ReadCommitted', async (tx) => {
+      const config = await tx.platformServiceFeeConfig.findUniqueOrThrow({
+        where: { id: FEE_CONFIG_ID },
+      });
+      if (baseAmountTzs < config.minPaymentThresholdTzs) {
+        throw new BadRequestException(
+          `Minimum MNO checkout is TZS ${config.minPaymentThresholdTzs.toString()}.`,
+        );
+      }
+
+      let sponsorshipId: string | undefined;
+      if (isBoostPurpose(dto.purpose)) {
+        const boost = await tx.platformBoostConfig.findUniqueOrThrow({
+          where: { id: BOOST_CONFIG_ID },
+        });
+        if (!boost.isSponsoredBoostEnabled) {
+          throw new BadRequestException('Sponsored Boost is disabled.');
+        }
+        const weekly = dto.purpose === 'WEEKLY_BOOST';
+        const price = weekly
+          ? boost.weeklySponsorshipPriceTzs
+          : boost.dailySponsorshipPriceTzs;
+        if (baseAmountTzs < price) {
+          throw new BadRequestException(`Boost payment must be at least TZS ${price.toString()}.`);
+        }
+        const now = new Date();
+        const sponsorship = await tx.merchantSponsorship.create({ data: {
+          businessProfileId,
+          tierCode: dto.purpose,
+          amountPaidTzs: baseAmountTzs,
+          status: 'PENDING_PAYMENT',
+          boostMultiplier: weekly ? boost.weeklyBoostMultiplier : boost.dailyBoostMultiplier,
+          startsAt: now,
+          expiresAt: new Date(now.getTime() + (weekly ? 7 : 1) * 86400000),
+        } });
+        sponsorshipId = sponsorship.id;
+      }
+
+      if (dto.purpose === 'SETTLE_UNBILLED_FEES') {
+        const unbilled = await tx.merchantServiceFeeEntry.aggregate({
+          where: { businessProfileId, settlementStatus: 'UNBILLED' },
+          _sum: { totalFeeTzs: true },
+        });
+        const due = unbilled._sum.totalFeeTzs ?? 0n;
+        if (baseAmountTzs !== due) {
+          throw new BadRequestException(`Unbilled bill is TZS ${due.toString()}.`);
+        }
+      }
+
+      const breakdown = grossUpAmount(
+        baseAmountTzs,
+        config.gatewayFeeBps,
+        config.passThroughGatewayFee,
+      );
+
+      return tx.merchantWalletTransaction.create({ data: {
+        businessProfileId,
+        txRef: createWalletTxRef('EVP'),
+        txType: dto.purpose === 'SETTLE_UNBILLED_FEES' ? 'FEE_SETTLEMENT' : isBoostPurpose(dto.purpose) ? 'SPONSORED_BOOST' : 'TOP_UP',
+        purpose: dto.purpose,
+        baseAmountTzs: breakdown.baseAmountTzs,
+        gatewayFeeTzs: breakdown.gatewayFeeTzs,
+        totalChargedTzs: breakdown.totalChargedTzs,
+        mnoNetwork: dto.mnoNetwork,
+        payerPhoneE164: dto.payerPhoneE164,
+        status: 'PENDING',
+        metadata: {
+          purpose: dto.purpose,
+          ...(sponsorshipId ? { sponsorshipId } : {}),
+          gatewayFeeBps: config.gatewayFeeBps,
+          passThroughGatewayFee: config.passThroughGatewayFee,
+        },
+      } });
+    });
+
+    try {
+      const provider = await this.dispatchStkPush(walletTx, dto);
+      return { transaction: walletTx, provider };
+    } catch (error) {
+      await this.db.merchantWalletTransaction.update({
+        where: { id: walletTx.id },
+        data: { status: 'FAILED', metadata: {
+          ...metadataRecord(walletTx.metadata),
+          dispatchError: error instanceof Error ? error.message : 'Evpay dispatch failed',
+        } },
+      });
+      throw error;
+    }
+  }
+
+  private async dispatchStkPush(
+    walletTx: { txRef: string; totalChargedTzs: bigint },
+    dto: WalletCheckoutDto,
+  ) {
+    const baseUrl = this.config.get<string>('EVPAY_BASE_URL');
+    const apiKey = this.config.get<string>('EVPAY_API_KEY');
+    const isProduction = this.config.get<string>('NODE_ENV') === 'production';
+
+    if (!baseUrl || !apiKey || !isProduction) {
+      this.logger.warn(
+        `Evpay STK Push for ${walletTx.txRef} is simulated because live credentials are not active.`,
+      );
+      return {
+        mode: 'SIMULATED',
+        status: 'PENDING',
+        instruction: `Tuma TZS ${walletTx.totalChargedTzs.toString()} kutoka ${dto.payerPhoneE164} kwa Evpay sandbox. Malipo yatathibitishwa na webhook.`,
+      };
+    }
+
+    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/stk-push`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': apiKey,
+      },
+      body: JSON.stringify({
+        reference: walletTx.txRef,
+        amountTzs: walletTx.totalChargedTzs.toString(),
+        mnoNetwork: dto.mnoNetwork,
+        payerPhoneE164: dto.payerPhoneE164,
+        callbackUrl: '/api/v1/webhooks/evpay',
+      }),
+    });
+    const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new BadGatewayException(
+        `Evpay STK Push failed: ${typeof payload.message === 'string' ? payload.message : response.statusText}`,
+      );
+    }
+    return {
+      mode: 'LIVE',
+      status: 'PENDING',
+      providerRef: typeof payload.transactionId === 'string' ? payload.transactionId : null,
+    };
+  }
+
+  async handleWebhook(dto: EvpayWebhookDto) {
+    const references: Prisma.MerchantWalletTransactionWhereInput[] = [];
+    if (dto.txRef) references.push({ txRef: dto.txRef });
+    if (dto.externalProviderRef) {
+      references.push({ externalProviderRef: dto.externalProviderRef });
+    }
+    if (!references.length) {
+      return { received: true, ignored: true, reason: 'MISSING_REFERENCE' };
+    }
+
+    return this.db.runInTransaction('ReadCommitted', async (tx) => {
+      const walletTx = await tx.merchantWalletTransaction.findFirst({ where: { OR: references } });
+      if (!walletTx) {
+        return { received: true, ignored: true, reason: 'UNKNOWN_TRANSACTION' };
+      }
+
+      const completing = dto.status === 'COMPLETED';
+      if (walletTx.status === 'COMPLETED' || walletTx.status === dto.status) {
+        return {
+          received: true,
+          ignored: true,
+          reason: walletTx.status === 'COMPLETED' ? 'ALREADY_SETTLED' : 'ALREADY_FAILED',
+          transaction: walletTx,
+        };
+      }
+
+      const now = new Date();
+      const updated = await tx.merchantWalletTransaction.update({
+        where: { id: walletTx.id },
+        data: {
+          status: dto.status,
+          completedAt: completing ? now : null,
+          externalProviderRef:
+            dto.externalProviderRef ?? walletTx.externalProviderRef ?? null,
+          metadata: {
+            ...metadataRecord(walletTx.metadata),
+            ...(dto.providerRef ? { providerRef: dto.providerRef } : {}),
+            ...(dto.eventId ? { eventId: dto.eventId } : {}),
+            providerStatus: dto.status,
+          },
+        },
+      });
+
+      let settledEntriesCount = 0;
+      let sponsorshipId: string | null = null;
+      if (completing) {
+        if (walletTx.purpose === 'WALLET_TOPUP') {
+          await tx.businessProfile.update({
+            where: { id: walletTx.businessProfileId },
+            data: { serviceWalletBalanceTzs: { increment: walletTx.baseAmountTzs } },
+          });
+        } else if (walletTx.purpose === 'SETTLE_UNBILLED_FEES') {
+          const settled = await tx.merchantServiceFeeEntry.updateMany({
+            where: {
+              businessProfileId: walletTx.businessProfileId,
+              settlementStatus: 'UNBILLED',
+            },
+            data: { settlementStatus: 'PAID' },
+          });
+          settledEntriesCount = settled.count;
+          await tx.merchantWalletTransaction.create({ data: {
+            businessProfileId: walletTx.businessProfileId,
+            txRef: `FEESET-${walletTx.txRef}`,
+            txType: 'FEE_SETTLEMENT',
+            purpose: 'SETTLE_UNBILLED_FEES',
+            baseAmountTzs: walletTx.baseAmountTzs,
+            gatewayFeeTzs: 0n,
+            totalChargedTzs: walletTx.baseAmountTzs,
+            status: 'COMPLETED',
+            completedAt: now,
+            metadata: { settlementOf: walletTx.txRef, settledEntriesCount },
+          } });
+        } else if (isBoostPurpose(walletTx.purpose)) {
+          const metadata = metadataRecord(walletTx.metadata);
+          if (typeof metadata.sponsorshipId === 'string') {
+            sponsorshipId = metadata.sponsorshipId;
+            await tx.merchantSponsorship.update({
+              where: { id: sponsorshipId },
+              data: { status: 'ACTIVE' },
+            });
+          }
+        }
+      }
+
+      const eventType = !completing
+        ? 'EVPAY_PAYMENT_FAILED'
+        : walletTx.purpose === 'WALLET_TOPUP'
+          ? 'EVPAY_WALLET_TOPUP_COMPLETED'
+          : walletTx.purpose === 'SETTLE_UNBILLED_FEES'
+            ? 'EVPAY_UNBILLED_FEES_SETTLED'
+            : 'EVPAY_BOOST_PAYMENT_COMPLETED';
+      await tx.financialAuditLog.create({ data: {
+        sellerBusinessId: walletTx.businessProfileId,
+        eventType,
+        amountTzs: walletTx.baseAmountTzs,
+        newState: dto.status,
+        details: {
+          txRef: walletTx.txRef,
+          purpose: walletTx.purpose,
+          mnoNetwork: walletTx.mnoNetwork,
+          externalProviderRef: dto.externalProviderRef ?? walletTx.externalProviderRef,
+          settledEntriesCount,
+          sponsorshipId,
+        },
+      } });
+
+      return {
+        received: true,
+        ignored: false,
+        status: dto.status,
+        transaction: updated,
+        settledEntriesCount,
+        sponsorshipId,
+      };
+    });
+  }
+}

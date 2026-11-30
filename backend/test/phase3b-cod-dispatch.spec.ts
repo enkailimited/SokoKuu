@@ -48,6 +48,7 @@ describe('Phase 3B: Dispatch Dual-PIN Allocation, Signed QR Token, Brute-Force L
     const outboxEvents: any[] = [];
 
     const tx = {
+      platformServiceFeeConfig: { findUnique: jest.fn(async () => ({ isEnabled: false })) },
       $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
         const sql = strings.join(' ');
         if (sql.includes('FROM orders')) {

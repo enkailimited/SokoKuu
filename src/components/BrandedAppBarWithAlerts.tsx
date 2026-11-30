@@ -26,6 +26,7 @@ import {
   type UserProfile,
 } from '../types/auth';
 import { BrandLogo } from './BrandLogo';
+import { openOrderHelp } from './growth-shared';
 import {
   getWebPushStatus,
   initializeWebPushRegistration,
@@ -860,6 +861,8 @@ export function BrandedAppBarWithAlerts({
           </button>
 
           {/* Desktop Top AppBar Navigation Tabs */}
+          <button type="button" className="text-xs font-semibold text-emerald-700 px-2 py-2" onClick={() => openOrderHelp()}>{isSw ? 'Msaada' : 'Help'}</button>
+          <button type="button" className="text-xs font-semibold px-2 py-2" onClick={() => window.dispatchEvent(new Event('sokokuu:order-history'))}>{isSw ? 'Oda ★' : 'Orders ★'}</button>
           <nav className="hidden md:flex items-center gap-4 lg:gap-5 text-xs sm:text-sm font-medium text-slate-600 overflow-x-auto no-scrollbar py-2 min-w-0">
             {isMerchantRole && onSelectMerchantView ? (
               <>

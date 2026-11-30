@@ -270,8 +270,8 @@ export function MyLocationsView({
           </h2>
           <p className="text-xs text-slate-600">
             {isSw
-              ? 'Hifadhi duka, ghala au nyumbani. Kila eneo lina pini ya GPS na alama za njia kutoka barabara kuu.'
-              : 'Save shops, warehouses or home. Every location keeps a GPS pin and main-road route pin-points.'}
+              ? 'Hifadhi eneo la Mfanyabiashara, ghala au nyumbani. Kila eneo lina pini ya GPS na alama za njia kutoka barabara kuu.'
+              : 'Save a Merchant location, warehouse or home. Every location keeps a GPS pin and main-road route pin-points.'}
           </p>
         </div>
         <button

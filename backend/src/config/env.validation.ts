@@ -39,6 +39,9 @@ export const envSchema = z.object({
   NEXTSMS_PASSWORD: z.string().optional(),
   NEXTSMS_API_TOKEN: z.string().optional(),
   NEXTSMS_SENDER_ID: z.string().min(2).max(11).default('SOKOKUU'),
+  EVPAY_BASE_URL: z.string().url().optional(),
+  EVPAY_API_KEY: z.string().min(8).optional(),
+  EVPAY_WEBHOOK_SECRET: z.string().min(16).optional(),
   SECURITY_ADMIN_ALERT_PHONE: z
     .string()
     .regex(/^\+255[67][0-9]{8}$/)

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { BusinessTier, OrderChannel, PackagingUnit, Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { rankMerchants } from '@modules/19-marketplace-growth/merchant-ranking';
 import { AuthenticatedUser, MerchantTier, TenantContext } from '@common/security/auth.types';
 import { Role } from '@common/security/roles.enum';
 import { OutboxService } from '@database/outbox.service';
@@ -46,6 +47,7 @@ const DEFAULT_QPU_BY_UNIT: Record<PackagingUnit, number> = {
   PACK: 4,
   DOZEN: 48,
   CARTON: 96,
+  CRATE: 96,
   SACK_25KG: 100,
   SACK_50KG: 200,
 };
@@ -75,6 +77,7 @@ function mapUnitCodeToPackagingUnit(
   quarterQuantaPerUnit: number,
 ): PackagingUnit {
   const code = (unitCode ?? '').toUpperCase();
+  if (code.includes('CRATE') || code.includes('KRETI')) return 'CRATE';
   if (code.includes('GUNIA_50') || code.includes('SACK_50')) return 'SACK_50KG';
   if (code.includes('GUNIA_25') || code.includes('SACK_25') || code.includes('GUNIA')) {
     return quarterQuantaPerUnit >= 200 ? 'SACK_50KG' : 'SACK_25KG';
@@ -107,7 +110,7 @@ export class CatalogService {
   }
 
   async listMarketplaceMerchants(tier?: string) {
-    const where: Prisma.BusinessProfileWhereInput = { isOpen: true, accountStatus: 'ACTIVE' } as any;
+    const where: Prisma.BusinessProfileWhereInput = { isOpen: true, accountStatus: 'ACTIVE', owner: { isActive: true } };
     if (
       tier &&
       ['WHOLESALE', 'RETAIL_DUKA', 'HYBRID_STORE', 'MANUFACTURER_SUPPLIER'].includes(
@@ -128,7 +131,7 @@ export class CatalogService {
       take: 200,
     });
 
-    return rows.map((row) => ({
+    return rankMerchants(this.prismaService, rows.map((row) => ({
       merchantId: row.id,
       smsShortCode: row.smsShortCode,
       merchantName: row.businessName,
@@ -142,7 +145,7 @@ export class CatalogService {
       activeSkusCount: row._count.products,
       logoUrl:
         row.logoCdnUrl ?? 'https://ik.imagekit.io/ochspoiwa/sokokuutz/catalog/default-merchant.webp',
-    }));
+    })));
   }
 
   async listMerchantClones(tenantContext?: TenantContext, requestedBusinessId?: string) {
@@ -1022,21 +1025,13 @@ export class CatalogService {
       });
     }
 
-    matchedMerchants.sort((a, b) => {
-      if (b.matchedItems.length !== a.matchedItems.length) {
-        return b.matchedItems.length - a.matchedItems.length;
-      }
-      if (a.distanceKm !== b.distanceKm) {
-        return a.distanceKm - b.distanceKm;
-      }
-      return a.merchantSubtotalTzs - b.merchantSubtotalTzs;
-    });
+    const rankedMerchants = await rankMerchants(this.prismaService, matchedMerchants);
 
     return {
       buyerLocation: { latitude: finalBuyerLat, longitude: finalBuyerLng },
       requestedCount: requestedItems.length,
       matchedMerchantsCount: matchedMerchants.length,
-      merchants: matchedMerchants,
+      merchants: rankedMerchants,
     };
   }
 

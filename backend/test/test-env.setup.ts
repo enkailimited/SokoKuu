@@ -12,6 +12,10 @@ process.env.JWT_REFRESH_SECRET =
   process.env.JWT_REFRESH_SECRET || 'a_very_secure_refresh_secret_with_at_least_32_characters';
 process.env.NEXTSMS_WEBHOOK_SHARED_TOKEN =
   process.env.NEXTSMS_WEBHOOK_SHARED_TOKEN || 'nextsms_gateway_secret_token_1234';
+process.env.EVPAY_BASE_URL = process.env.EVPAY_BASE_URL || 'https://sandbox.evpay.test';
+process.env.EVPAY_API_KEY = process.env.EVPAY_API_KEY || 'evpay_sandbox_api_key_1234';
+process.env.EVPAY_WEBHOOK_SECRET =
+  process.env.EVPAY_WEBHOOK_SECRET || 'evpay_webhook_shared_secret_1234';
 process.env.VAPID_PUBLIC_KEY =
   process.env.VAPID_PUBLIC_KEY || 'BOr7_valid_vapid_public_key_placeholder_123456';
 process.env.VAPID_PRIVATE_KEY =

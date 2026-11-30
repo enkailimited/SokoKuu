@@ -347,14 +347,14 @@ export function PublicLandingView({ locale, onToggleLocale, onEnter }: PublicLan
           <Reveal delay={80}>
             <p className="text-sm leading-relaxed text-slate-600 max-w-3xl">
               {isSw
-                ? 'Wauzaji wa bidha kwa jumla hupata soko la moja kwa moja la wafanyabiashara; maduka ya rejareja hupata bidha za kuuza na mfumo wa POS; watengenezaji husambaza bidha zao; na wanunuzi wanaweza nunua mtandaoni kwa urahisi. Kila oda ina PIN ya mnunuzi na ya dereva ili kuhakikisha usalama.'
-                : 'Wholesalers reach retailers directly, shops stock goods and run POS, manufacturers distribute their products, and buyers can buy online with ease. Every order uses a buyer PIN and a driver PIN for safety.'}
+                ? 'Wauzaji wa bidha kwa jumla hupata soko la moja kwa moja la wafanyabiashara; wafanyabiashara wa rejareja hupata bidha za kuuza na mfumo wa POS; watengenezaji husambaza bidha zao; na wanunuzi wanaweza nunua mtandaoni kwa urahisi. Kila oda ina PIN ya mnunuzi na ya dereva ili kuhakikisha usalama.'
+                : 'Wholesalers reach retailers directly, retail Merchants stock goods and run POS, manufacturers distribute their products, and buyers can buy online with ease. Every order uses a buyer PIN and a driver PIN for safety.'}
             </p>
           </Reveal>
           <div className="grid gap-4 sm:grid-cols-3">
             {[
               { icon: Package, label: isSw ? 'Wasambazaji na Watengenezaji' : 'Suppliers & manufacturers' },
-              { icon: Store, label: isSw ? 'Wauzaji wa Jumla na Maduka' : 'Wholesalers & shops' },
+              { icon: Store, label: isSw ? 'Wauzaji wa Jumla na Wafanyabiashara' : 'Wholesalers & Merchants' },
               { icon: Users, label: isSw ? 'Wanunuzi na Wateja' : 'Buyers & consumers' },
             ].map(({ icon: Icon, label }, index) => (
               <Reveal key={label} delay={index * 90}>

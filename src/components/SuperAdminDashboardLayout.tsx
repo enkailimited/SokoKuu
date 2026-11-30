@@ -75,9 +75,13 @@ import { ManagedOrderInterceptorPanel } from './ManagedOrderInterceptorPanel';
 import { OptimizationLabPanel } from './OptimizationLabPanel';
 import { SalesLeadsDashboard } from './SalesLeadsDashboard';
 import { SalesStaffManagement } from './SalesStaffManagement';
+import { AdminMonetizationPanel } from './AdminMonetizationPanel';
+import { AdminSupportDeskPanel, SupportOpenCount } from './AdminSupportDeskPanel';
 import { WholesalerEodReconciliation } from './WholesalerEodReconciliation';
 
 export type AdminSectionKey =
+  | 'monetization'
+  | 'support'
   | 'metrics'
   | 'alarms'
   | 'merchants'
@@ -851,6 +855,12 @@ export function SuperAdminDashboardLayout({
       icon: Tag,
     },
     {
+      key: 'monetization', labelSw: 'Mapato & Boost', labelEn: 'Service Fees & Ranking', metaSw: 'Ada · Sponsored', metaEn: 'Fees · Sponsored', icon: Tag,
+    },
+    {
+      key: 'support', labelSw: 'Tiketi za Msaada', labelEn: 'Help Desk', metaSw: 'Dawati la Msaada', metaEn: 'Support Tickets', icon: BellRing,
+    },
+    {
       key: 'vault',
       labelSw: 'Hazina ya Msimbo',
       labelEn: 'Architecture Vault',
@@ -902,6 +912,7 @@ export function SuperAdminDashboardLayout({
               <div className="min-w-0">
                 <div className="text-xs font-semibold truncate">
                   {isSw ? item.labelSw : item.labelEn}
+                  {item.key === 'support' && <SupportOpenCount />}
                 </div>
                 <div className="text-[11px] text-slate-500 truncate mt-0.5 font-mono">
                   {isSw ? item.metaSw : item.metaEn}
@@ -1130,6 +1141,8 @@ export function SuperAdminDashboardLayout({
         )}
 
         {/* VIEW 2A: REGISTERED MERCHANTS LIST & SETTINGS */}
+        {activeSection === 'monetization' && <AdminMonetizationPanel locale={locale} />}
+        {activeSection === 'support' && <AdminSupportDeskPanel locale={locale} />}
         {activeSection === 'merchants' && <AdminMerchantsDirectoryPanel locale={locale} />}
 
         {/* VIEW 2B: FULL-PAGE PROXIMITY MAP MATRIX */}

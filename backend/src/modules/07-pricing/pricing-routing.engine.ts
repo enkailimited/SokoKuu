@@ -25,6 +25,7 @@ export const DEFAULT_QUARTER_QUANTA_BY_UNIT: Record<PackagingUnit, number> = {
   PACK: 4,
   DOZEN: 48,
   CARTON: 96,
+  CRATE: 96,
   SACK_25KG: 100,
   SACK_50KG: 200,
 };
@@ -389,6 +390,7 @@ export class PricingRoutingEngine {
   ): bigint {
     switch (unitType) {
       case 'CARTON':
+      case 'CRATE':
       case 'SACK_50KG':
       case 'SACK_25KG':
         return BigInt(product.cartonPriceTzs);

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { json, Request } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { setupSwagger } from '@config/swagger.config';
@@ -12,6 +13,15 @@ export function configureApp(app: INestApplication): void {
 
   app.useLogger(app.get(Logger));
   app.use(helmet());
+  // Preserve the exact bytes so Evpay webhook HMAC signatures can be verified.
+  app.use(
+    json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
 
   const allowedOriginsRaw =
     configService.get<string>('CORS_ORIGINS') ??
@@ -30,6 +40,8 @@ export function configureApp(app: INestApplication): void {
       'Content-Type',
       'Authorization',
       'X-NextSMS-Gateway-Token',
+      'X-Evpay-Api-Key',
+      'X-Evpay-Signature',
       'X-Idempotency-Key',
       'X-Merchant-Profile-Id',
     ],
@@ -53,7 +65,10 @@ export function configureApp(app: INestApplication): void {
 async function bootstrap(): Promise<void> {
   process.env.TZ = process.env.TZ ?? 'Africa/Dar_es_Salaam';
 
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, {
+    bufferLogs: true,
+    bodyParser: false,
+  });
   configureApp(app);
 
   const configService = app.get(ConfigService);

@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { accrueServiceFee } from '@modules/19-marketplace-growth/service-fee';
 import { LedgerVerificationStatus, OrderChannel, OrderStatus, Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { timingSafeEqual } from 'crypto';
@@ -510,6 +511,8 @@ export class CodVerificationService {
              version = version + 1
        WHERE id = ${order.id}::uuid
     `;
+
+    await accrueServiceFee(tx, order.id, actorUserId);
 
     // Append supplier finalization audit rows. Warehouse stock was already reduced by
     // ORDER_RESERVED at order placement, so delivery must not decrement stock again.

@@ -57,6 +57,7 @@ enum SupplierStockMovementType {
 
 enum PackagingUnit {
   CARTON
+  CRATE
   DOZEN
   PACK
   UNIT
@@ -182,9 +183,153 @@ model User {
   securityAuditLogs    SecurityAuditLog[]
   savedLocations       UserSavedLocation[]
   assignedRouteBatches DeliveryRouteBatch[] @relation("RouteBatchDriver")
+  merchantReviews MerchantReview[] @relation("ReviewBuyer")
+  driverReviews MerchantReview[] @relation("ReviewDriver")
+  supportTickets SupportTicket[]
+  supportMessages SupportTicketMessage[]
 
   @@index([role, isActive], map: "idx_users_role_active")
   @@map("users")
+}
+
+model PlatformServiceFeeConfig {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  isEnabled Boolean @default(false) @map("is_enabled")
+  feePerUnitTzs BigInt @default(1) @map("fee_per_unit_tzs")
+  minPaymentThresholdTzs BigInt @default(1000) @map("min_payment_threshold_tzs")
+  passThroughGatewayFee Boolean @default(false) @map("pass_through_gateway_fee")
+  gatewayFeeBps Int @default(200) @map("gateway_fee_bps")
+  applicableRoles String[] @default(["SUPPLIER", "WHOLESALER"]) @map("applicable_roles")
+  eligibleUnitCodes String[] @default(["CARTON", "CRATE"]) @map("eligible_unit_codes")
+  updatedByAdminId String? @map("updated_by_admin_id") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  @@map("platform_service_fee_configs")
+}
+
+model MerchantServiceFeeEntry {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessProfileId String @map("business_profile_id") @db.Uuid
+  orderId String @unique @map("order_id") @db.Uuid
+  sellerRole String @map("seller_role")
+  eligibleUnitCount Int @map("eligible_unit_count")
+  ratePerUnitTzs BigInt @map("rate_per_unit_tzs")
+  totalFeeTzs BigInt @map("total_fee_tzs")
+  settlementStatus String @default("UNBILLED") @map("settlement_status")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Restrict)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  @@index([businessProfileId, settlementStatus])
+  @@map("merchant_service_fee_entries")
+}
+
+model MerchantWalletTransaction {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessProfileId String @map("business_profile_id") @db.Uuid
+  txRef String @unique @map("tx_ref") @db.VarChar(80)
+  externalProviderRef String? @unique @map("external_provider_ref") @db.VarChar(128)
+  txType String @map("tx_type") @db.VarChar(32)
+  purpose String @map("purpose") @db.VarChar(32)
+  baseAmountTzs BigInt @map("base_amount_tzs")
+  gatewayFeeTzs BigInt @default(0) @map("gateway_fee_tzs")
+  totalChargedTzs BigInt @map("total_charged_tzs")
+  mnoNetwork String? @map("mno_network") @db.VarChar(24)
+  payerPhoneE164 String? @map("payer_phone_e164") @db.VarChar(16)
+  status String @default("PENDING") @db.VarChar(24)
+  metadata Json @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Restrict)
+
+  @@index([businessProfileId, createdAt(sort: Desc)])
+  @@index([businessProfileId, status])
+  @@map("merchant_wallet_transactions")
+}
+
+model PlatformBoostConfig {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  isSponsoredBoostEnabled Boolean @default(false) @map("is_sponsored_boost_enabled")
+  organicVelocityWeight Int @default(40) @map("organic_velocity_weight")
+  proximityWeight Int @default(35) @map("proximity_weight")
+  sponsoredBoostWeight Int @default(100) @map("sponsored_boost_weight")
+  dailySponsorshipPriceTzs BigInt @default(5000) @map("daily_sponsorship_price_tzs")
+  weeklySponsorshipPriceTzs BigInt @default(25000) @map("weekly_sponsorship_price_tzs")
+  dailyBoostMultiplier Int @default(2) @map("daily_boost_multiplier")
+  weeklyBoostMultiplier Int @default(2) @map("weekly_boost_multiplier")
+  updatedByAdminId String? @map("updated_by_admin_id") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  @@map("platform_boost_configs")
+}
+
+model MerchantSponsorship {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessProfileId String @map("business_profile_id") @db.Uuid
+  tierCode String @map("tier_code")
+  boostMultiplier Int @default(2) @map("boost_multiplier")
+  amountPaidTzs BigInt @map("amount_paid_tzs")
+  status String @default("PENDING_PAYMENT")
+  startsAt DateTime @map("starts_at") @db.Timestamptz(6)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  approvedByAdminId String? @map("approved_by_admin_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Restrict)
+  @@index([businessProfileId, status, expiresAt])
+  @@map("merchant_sponsorships")
+}
+
+model MerchantReview {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId String @unique @map("order_id") @db.Uuid
+  reviewerUserId String @map("reviewer_user_id") @db.Uuid
+  sellerBusinessId String @map("seller_business_id") @db.Uuid
+  driverUserId String? @map("driver_user_id") @db.Uuid
+  merchantRating Int @map("merchant_rating")
+  driverRating Int? @map("driver_rating")
+  quickTags String[] @default([]) @map("quick_tags")
+  comment String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  reviewer User @relation("ReviewBuyer", fields: [reviewerUserId], references: [id], onDelete: Restrict)
+  merchant BusinessProfile @relation(fields: [sellerBusinessId], references: [id], onDelete: Restrict)
+  driver User? @relation("ReviewDriver", fields: [driverUserId], references: [id], onDelete: SetNull)
+  @@index([sellerBusinessId, createdAt])
+  @@map("merchant_reviews")
+}
+
+model SupportTicket {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketCode String @unique @map("ticket_code")
+  userId String @map("user_id") @db.Uuid
+  businessProfileId String? @map("business_profile_id") @db.Uuid
+  orderId String? @map("order_id") @db.Uuid
+  category String
+  subject String
+  priority String @default("NORMAL")
+  status String @default("OPEN")
+  resolvedByAdminId String? @map("resolved_by_admin_id") @db.Uuid
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  merchant BusinessProfile? @relation(fields: [businessProfileId], references: [id], onDelete: SetNull)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  messages SupportTicketMessage[]
+  @@index([userId, updatedAt])
+  @@index([status, priority, updatedAt])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticketId String @map("ticket_id") @db.Uuid
+  senderUserId String @map("sender_user_id") @db.Uuid
+  senderRole String @map("sender_role")
+  message String
+  attachmentUrl String? @map("attachment_url")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderUserId], references: [id], onDelete: Restrict)
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_messages")
 }
 
 model RefreshSession {
@@ -260,6 +405,14 @@ model BusinessProfile {
   notifications            UserNotification[]
   savedLocations           UserSavedLocation[]
   deliveryRouteBatches     DeliveryRouteBatch[]
+  averageRating           Float @default(5.0) @map("average_rating")
+  totalReviewsCount        Int @default(0) @map("total_reviews_count")
+  serviceWalletBalanceTzs BigInt @default(0) @map("service_wallet_balance_tzs")
+  serviceFeeEntries       MerchantServiceFeeEntry[]
+  sponsorships            MerchantSponsorship[]
+  walletTransactions      MerchantWalletTransaction[]
+  reviews                 MerchantReview[]
+  supportTickets          SupportTicket[]
 
   @@index([id, isPlatformManaged], map: "idx_business_platform_managed")
   @@map("business_profiles")
@@ -502,6 +655,9 @@ model Order {
   nextSmsInboundLogs NextSmsInboundLog[]
   savedLocation      UserSavedLocation?        @relation(fields: [savedLocationId], references: [id], onDelete: SetNull)
   routeBatch         DeliveryRouteBatch?       @relation(fields: [routeBatchId], references: [id], onDelete: SetNull)
+  serviceFeeEntry    MerchantServiceFeeEntry?
+  review             MerchantReview?
+  supportTickets     SupportTicket[]
 
   @@index([buyerUserId, status], map: "idx_orders_buyer_status")
   @@index([sellerBusinessId, status], map: "idx_orders_seller_status")
