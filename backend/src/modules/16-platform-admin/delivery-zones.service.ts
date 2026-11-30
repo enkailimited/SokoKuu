@@ -22,11 +22,15 @@ export class DeliveryZonesService {
         data: {
           code: dto.code.trim().toUpperCase(),
           name: dto.name.trim(),
+          country: dto.country?.trim() || 'Tanzania',
           region: dto.region?.trim() || 'Dar es Salaam',
+          district: dto.district?.trim() || null,
           centerLatitude: dto.centerLatitude,
           centerLongitude: dto.centerLongitude,
           radiusKm: dto.radiusKm ?? 5,
           coveredWards: dto.coveredWards ?? [],
+          coveredStreets: dto.coveredStreets ?? [],
+          geoEstimateSource: dto.geoEstimateSource ?? 'MANUAL',
           isActive: dto.isActive ?? true,
         },
       });
@@ -47,11 +51,15 @@ export class DeliveryZonesService {
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.country !== undefined ? { country: dto.country.trim() || 'Tanzania' } : {}),
         ...(dto.region !== undefined ? { region: dto.region.trim() } : {}),
+        ...(dto.district !== undefined ? { district: dto.district.trim() || null } : {}),
         ...(dto.centerLatitude !== undefined ? { centerLatitude: dto.centerLatitude } : {}),
         ...(dto.centerLongitude !== undefined ? { centerLongitude: dto.centerLongitude } : {}),
         ...(dto.radiusKm !== undefined ? { radiusKm: dto.radiusKm } : {}),
         ...(dto.coveredWards !== undefined ? { coveredWards: dto.coveredWards } : {}),
+        ...(dto.coveredStreets !== undefined ? { coveredStreets: dto.coveredStreets } : {}),
+        ...(dto.geoEstimateSource !== undefined ? { geoEstimateSource: dto.geoEstimateSource } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
@@ -59,8 +67,8 @@ export class DeliveryZonesService {
     return zone;
   }
 
-  resolve(latitude: number, longitude: number, ward?: string) {
-    return resolveDeliveryZone(this.db, { latitude, longitude, ward });
+  resolve(latitude: number, longitude: number, ward?: string, district?: string) {
+    return resolveDeliveryZone(this.db, { latitude, longitude, ward, district });
   }
 
   private async audit(adminUserId: string, eventType: string, details: Record<string, unknown>) {

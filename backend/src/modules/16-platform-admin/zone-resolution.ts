@@ -26,26 +26,54 @@ export function haversineKm(
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+const normalize = (value: string | null | undefined): string =>
+  (value ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+
 /**
- * Resolves a coordinate (and optional ward/landmark) to the nearest active
- * Super Admin delivery zone. Ward match wins; otherwise the closest zone whose
- * service radius covers the point is selected.
+ * Resolves a coordinate (and optional ward/district) to the nearest active
+ * Super Admin delivery zone. Ward matches win; otherwise the closest zone
+ * whose service radius covers the point is selected. The radius is derived
+ * from the official Tanzania ward/street selection when the zone was created,
+ * so a customer's saved latitude/longitude lands in the correct batch even
+ * when they type a non-standard ward name.
  */
 export async function resolveDeliveryZone(
   db: ZoneDb,
-  input: { latitude: number; longitude: number; ward?: string | null },
+  input: {
+    latitude: number;
+    longitude: number;
+    ward?: string | null;
+    district?: string | null;
+  },
 ): Promise<ResolvedZone | null> {
   const zones = await db.deliveryZone.findMany({ where: { isActive: true } });
   if (zones.length === 0) return null;
+
   const point = { latitude: input.latitude, longitude: input.longitude };
-  const ward = input.ward?.trim().toLowerCase();
+  const ward = normalize(input.ward);
+  const district = normalize(input.district);
 
   if (ward) {
-    const wardMatch = zones.find(
-      (zone) =>
-        zone.name.toLowerCase() === ward ||
-        zone.coveredWards.some((covered) => covered.trim().toLowerCase() === ward),
-    );
+    const wardAliases = (zone: (typeof zones)[number]): string[] => [
+      normalize(zone.name),
+      ...(zone.coveredWards ?? []).map(normalize),
+    ];
+
+    // A district-aware match prevents same-named wards in different districts
+    // from stealing an order from the zone that actually serves it.
+    const inDistrict = district
+      ? zones.filter(
+          (zone) => !zone.district || normalize(zone.district) === district,
+        )
+      : zones;
+    const wardMatch =
+      inDistrict.find((zone) => wardAliases(zone).includes(ward)) ??
+      zones.find((zone) => wardAliases(zone).includes(ward));
+
     if (wardMatch) {
       return {
         id: wardMatch.id,
