@@ -247,7 +247,7 @@ export function OptimizationLabPanel({ locale }: { locale: Locale }) {
           <EmptyStateCard
             locale={locale}
             titleSw="Hakuna bidhaa za katalogi kuu bado"
-            titleEn="No Master Catalog items in PostgreSQL yet"
+            titleEn="No Master Catalog items yet"
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

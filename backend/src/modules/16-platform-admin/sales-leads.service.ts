@@ -9,16 +9,35 @@ import { randomBytes, randomInt, randomUUID } from 'crypto';
 import { UserRole } from '@prisma/client';
 import { OutboxService } from '@database/outbox.service';
 import { PrismaService } from '@database/prisma.service';
+import { RoutePinPointDto } from '@common/dto/geo-capture.dto';
 import {
   ConvertLeadDto,
   CreateLeadDto,
   PublicLeadDto,
+  UpdateLeadLocationDto,
 } from './dto/platform-admin.dto';
 
 export function buildSwahiliLeadActivationSms(merchantName: string, pin4: string): string {
   const cleanName = merchantName.replace(/[^\x20-\x7E]/g, '').trim().slice(0, 32) || 'Mfanyabiashara';
   const msg = `Karibu SokoKuu TZ! Akaunti ya ${cleanName} imethibitishwa. PIN ya kuingia: ${pin4}. Tumia app kukamilisha usajili.`;
   return msg.length <= 160 ? msg : msg.slice(0, 160);
+}
+
+/** Ordered, storage-safe pin-point array for main-road-to-doorstep routing. */
+export function normalizeRoutePinPoints(points?: RoutePinPointDto[]): RoutePinPointDto[] {
+  if (!Array.isArray(points)) return [];
+  return points
+    .map((point, index) => ({
+      step: Number(point.step ?? index + 1),
+      title: String(point.title ?? '').slice(0, 240),
+      instruction: String(point.instruction ?? '').slice(0, 500),
+      latitude: Number(point.latitude),
+      longitude: Number(point.longitude),
+      capturedAt: point.capturedAt ?? new Date().toISOString(),
+    }))
+    .filter((point) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude))
+    .sort((a, b) => a.step - b.step)
+    .map((point, index) => ({ ...point, step: index + 1 }));
 }
 
 @Injectable()
@@ -57,6 +76,11 @@ export class SalesLeadsService {
         latitude: lead.latitude,
         longitude: lead.longitude,
         gpsAccuracyMeters: lead.gpsAccuracyMeters,
+        zoneWard: lead.zoneWard,
+        mainRoadName: lead.mainRoadName,
+        destinationLatitude: lead.destinationLatitude,
+        destinationLongitude: lead.destinationLongitude,
+        routePinPoints: lead.routePinPoints,
         quoteRequest: lead.quoteRequest,
         status: lead.status,
         version: Number(lead.version),
@@ -111,6 +135,11 @@ export class SalesLeadsService {
             ward_name,
             street_address,
             postcode,
+            zone_ward,
+            main_road_name,
+            destination_latitude,
+            destination_longitude,
+            route_pin_points,
             business_tier,
             latitude,
             longitude,
@@ -131,6 +160,11 @@ export class SalesLeadsService {
             ${dto.wardName.trim()},
             ${dto.streetAddress?.trim() || ''},
             ${dto.postcode?.trim() || ''},
+            ${dto.zoneWard?.trim() || dto.wardName.trim()},
+            ${dto.mainRoadName?.trim() || ''},
+            ${dto.destinationLatitude ?? dto.latitude}::double precision,
+            ${dto.destinationLongitude ?? dto.longitude}::double precision,
+            ${JSON.stringify(normalizeRoutePinPoints(dto.routePinPoints))}::jsonb,
             ${dto.businessTier}::business_tier,
             ${dto.latitude}::double precision,
             ${dto.longitude}::double precision,
@@ -165,6 +199,54 @@ export class SalesLeadsService {
     });
   }
 
+  /** Sales Agent can refine the destination pin and main-road pin-points after initial capture. */
+  async updateLeadLocation(leadId: string, dto: UpdateLeadLocationDto) {
+    const lead = await this.prismaService.sokoLead.findUnique({
+      where: { id: leadId },
+      select: { id: true, latitude: true, longitude: true, wardName: true, version: true },
+    });
+    if (!lead) {
+      throw new NotFoundException(`Field lead ${leadId} was not found.`);
+    }
+
+    const latitude =
+      dto.destinationLatitude !== undefined ? dto.destinationLatitude : lead.latitude;
+    const longitude =
+      dto.destinationLongitude !== undefined ? dto.destinationLongitude : lead.longitude;
+    const routePinPoints = normalizeRoutePinPoints(dto.routePinPoints);
+
+    await this.prismaService.runInTransaction('ReadCommitted', async (tx) => {
+      const result = await tx.$executeRaw`
+        UPDATE soko_leads
+           SET zone_ward = ${dto.zoneWard?.trim() || lead.wardName},
+               main_road_name = ${dto.mainRoadName?.trim() || ''},
+               destination_latitude = ${latitude}::double precision,
+               destination_longitude = ${longitude}::double precision,
+               route_pin_points = ${JSON.stringify(routePinPoints)}::jsonb,
+               latitude = ${latitude}::double precision,
+               longitude = ${longitude}::double precision,
+               location = ST_SetSRID(ST_MakePoint(${longitude}::double precision, ${latitude}::double precision), 4326)::geography,
+               version = version + 1,
+               updated_at = NOW()
+         WHERE id = ${leadId}::uuid
+      `;
+      if (result === 0) {
+        throw new NotFoundException(`Field lead ${leadId} was not found.`);
+      }
+    });
+
+    return {
+      leadId,
+      zoneWard: dto.zoneWard?.trim() || lead.wardName,
+      mainRoadName: dto.mainRoadName?.trim() || '',
+      destinationLatitude: latitude,
+      destinationLongitude: longitude,
+      routePinPoints,
+      version: Number(lead.version) + 1,
+      gpsCaptured: true,
+    };
+  }
+
   async convertLeadToMerchant(leadId: string, dto: ConvertLeadDto, adminUserId: string) {
     const deviceSmsPin4 = String(randomInt(1000, 10000));
     const temporaryPassword = randomBytes(12).toString('base64url');
@@ -178,6 +260,10 @@ export class SalesLeadsService {
     const businessId = randomUUID();
     const shortCode = `M${randomBytes(3).toString('hex').toUpperCase()}`;
 
+    // Lead activation performs several PostGIS-backed writes plus an outbox
+    // insert on a remote Neon branch. Allow enough headroom for that whole
+    // critical section; the default 20s timeout can expire mid-transaction and
+    // leave a P2028 "transaction not found" after the optimistic lock update.
     return this.prismaService.runInTransaction('RepeatableRead', async (tx) => {
       const existingLead = await tx.sokoLead.findUnique({
         where: { id: leadId },
@@ -195,6 +281,11 @@ export class SalesLeadsService {
           businessTier: true,
           latitude: true,
           longitude: true,
+          zoneWard: true,
+          mainRoadName: true,
+          destinationLatitude: true,
+          destinationLongitude: true,
+          routePinPoints: true,
           status: true,
           version: true,
           convertedBusinessId: true,
@@ -315,6 +406,54 @@ export class SalesLeadsService {
          WHERE id = ${leadId}::uuid
       `;
 
+      // Carry verified geo-capture into the Merchant profile and its first
+      // "My Locations" entry, so dispatch uses the same doorstep pin.
+      const destinationLatitude = existingLead.destinationLatitude ?? existingLead.latitude;
+      const destinationLongitude = existingLead.destinationLongitude ?? existingLead.longitude;
+      const zoneWard = existingLead.zoneWard?.trim() || existingLead.wardName;
+      const pinPoints = normalizeRoutePinPoints(
+        (existingLead.routePinPoints as unknown as RoutePinPointDto[]) ?? [],
+      );
+
+      await tx.$executeRaw`
+        UPDATE business_profiles
+           SET latitude = ${destinationLatitude}::numeric(9,6),
+               longitude = ${destinationLongitude}::numeric(9,6),
+               ward_name = ${zoneWard},
+               route_waypoints = ${JSON.stringify(
+                 pinPoints.map((point) => ({
+                   step: point.step,
+                   label: point.title,
+                   hint: point.instruction ?? '',
+                   lat: point.latitude,
+                   lng: point.longitude,
+                 })),
+               )}::jsonb,
+               updated_at = NOW()
+         WHERE id = ${businessId}::uuid
+      `;
+
+      const savedLocationId = randomUUID();
+      await tx.$executeRaw`
+        INSERT INTO user_saved_locations (
+          id, user_id, business_profile_id, label, location_type, zone_ward,
+          main_road_name, latitude, longitude, location, route_pin_points, is_default
+        ) VALUES (
+          ${savedLocationId}::uuid,
+          ${ownerUser.id}::uuid,
+          ${businessId}::uuid,
+          ${`Duka Kuu - ${existingLead.merchantName}`.slice(0, 140)},
+          'SHOP',
+          ${zoneWard},
+          ${existingLead.mainRoadName?.trim() || ''},
+          ${destinationLatitude}::double precision,
+          ${destinationLongitude}::double precision,
+          ST_SetSRID(ST_MakePoint(${destinationLongitude}::double precision, ${destinationLatitude}::double precision), 4326)::geography,
+          ${JSON.stringify(pinPoints)}::jsonb,
+          TRUE
+        )
+      `;
+
       const smsMessage = buildSwahiliLeadActivationSms(
         existingLead.merchantName,
         deviceSmsPin4,
@@ -349,11 +488,12 @@ export class SalesLeadsService {
         smsShortCode: shortCode,
         isPlatformManaged: true,
         geospatialMapEnabled: false,
+        defaultSavedLocationId: savedLocationId,
         status: 'CONVERTED',
         newVersion: dto.expectedVersion + 1,
         nextSmsQueued: true,
         convertedAtEat: new Date().toISOString(),
       };
-    });
+    }, 60000);
   }
 }

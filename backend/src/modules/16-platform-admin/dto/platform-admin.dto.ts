@@ -17,6 +17,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { TZ_E164_REGEX } from '@modules/01-identity/dto/auth.dto';
+import { AutoGpsCaptureDto } from '@common/dto/geo-capture.dto';
 
 export enum MerchantTierDto {
   WHOLESALE = 'WHOLESALE',
@@ -107,7 +108,7 @@ export class ToggleTenantMapRequestDto {
   enabled!: boolean;
 }
 
-export class CreateLeadDto {
+export class CreateLeadDto extends AutoGpsCaptureDto {
   @ApiProperty({ example: 'Kariakoo Mlimani Wholesale Hub' })
   @IsString()
   @IsNotEmpty()
@@ -210,7 +211,7 @@ export class CreateLeadDto {
  * Mirrors CreateLeadDto without `agentId` so an anonymous applicant cannot
  * attribute their lead to an arbitrary field agent.
  */
-export class PublicLeadDto {
+export class PublicLeadDto extends AutoGpsCaptureDto {
   @ApiProperty({ example: 'Duka la Jumla Kariakoo' })
   @IsString()
   @IsNotEmpty()
@@ -300,6 +301,9 @@ export class PublicLeadDto {
   @MaxLength(1000)
   quoteRequest?: string;
 }
+
+/** Sales Agent post-capture update of destination pin and main-road pin-points. */
+export class UpdateLeadLocationDto extends AutoGpsCaptureDto {}
 
 export class ConvertLeadDto {
   @ApiProperty({

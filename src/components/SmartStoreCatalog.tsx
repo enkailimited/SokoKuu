@@ -403,8 +403,8 @@ export function SmartStoreCatalog({
                 locale={locale}
                 titleSw="Hakuna rekodi bado"
                 titleEn="No records yet"
-                descriptionSw="Hakuna bidhaa zilizopatikana katika PostgreSQL kwa duka hili."
-                descriptionEn="No intelligent catalog items found in PostgreSQL for this store."
+                descriptionSw="Hakuna bidhaa zilizopatikana kwa duka hili."
+                descriptionEn="No intelligent catalog items found for this store."
               />
             ) : (
               <div className="grid grid-cols-1 gap-2">

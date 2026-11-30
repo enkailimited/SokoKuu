@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '@common/security/auth.types';
@@ -8,6 +8,7 @@ import {
   ConvertLeadDto,
   CreateLeadDto,
   PublicLeadDto,
+  UpdateLeadLocationDto,
 } from './dto/platform-admin.dto';
 import { SalesLeadsService } from './sales-leads.service';
 
@@ -53,6 +54,17 @@ export class SalesLeadsController {
   @ApiResponse({ status: 409, description: 'A lead already exists for this phone number' })
   capturePublicLead(@Body() dto: PublicLeadDto) {
     return this.salesLeadsService.capturePublicProspectLead(dto);
+  }
+
+  @Patch(':leadId')
+  @Roles(Role.SUPER_ADMIN, Role.WHOLESALER, Role.RETAILER, Role.SALES_STAFF)
+  @ApiOperation({ summary: 'Update a lead destination pin and main-road pin-points from the field' })
+  @ApiResponse({ status: 200, description: 'Lead geo-capture updated' })
+  updateLeadLocation(
+    @Param('leadId', new ParseUUIDPipe()) leadId: string,
+    @Body() dto: UpdateLeadLocationDto,
+  ) {
+    return this.salesLeadsService.updateLeadLocation(leadId, dto);
   }
 
   @Post(':leadId/convert')

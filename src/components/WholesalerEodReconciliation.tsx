@@ -227,7 +227,7 @@ export function WholesalerEodReconciliation({
       type: 'info',
       text: isSw
         ? `Oda ${orderRef} inahitaji kukamilishwa na Dual-PIN au kughairiwa kwenye seva kabla ya kufunga EOD.`
-        : `Order ${orderRef} requires Dual-PIN completion or cancellation on PostgreSQL before EOD settlement.`,
+        : `Order ${orderRef} requires Dual-PIN completion or cancellation before EOD settlement.`,
     });
     await loadEodDrivers();
   };

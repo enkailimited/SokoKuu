@@ -21,7 +21,7 @@ import {
 } from '../types/auth';
 import { BrandLogo } from './BrandLogo';
 import { BackendOfflineBanner } from './DatabaseStateBanner';
-import { OfflineIndicator } from './OfflineIndicator';
+// import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   SokoApiClient,
@@ -602,7 +602,7 @@ export function AuthPortalView({
           </button>
         </div>
       </header>
-      <OfflineIndicator locale={locale} />
+      {/* <OfflineIndicator locale={locale} /> */}
 
       <main className="flex-1 flex items-center justify-center p-6 lg:p-10">
         <div className="w-full max-w-lg space-y-5">

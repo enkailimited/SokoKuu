@@ -195,8 +195,8 @@ export function ConcurrencySmsCsvPanel({ locale = 'en' }: { locale?: Locale }) {
           <div>
             <h2 className="text-base font-semibold text-slate-900">
               {isSw
-                ? 'Kumbukumbu ya Utumaji wa NextSMS (sms_delivery_logs)'
-                : 'Outbound NextSMS Delivery Queue (sms_delivery_logs)'}
+                ? 'Kumbukumbu ya Utumaji wa SMS (sms_delivery_logs)'
+                : 'Outbound SMS Delivery Queue (sms_delivery_logs)'}
             </h2>
             <p className="text-sm text-slate-600 mt-0.5">
               {isSw
@@ -233,8 +233,8 @@ export function ConcurrencySmsCsvPanel({ locale = 'en' }: { locale?: Locale }) {
           {smsLogs.length === 0 ? (
             <EmptyStateCard
               locale={locale}
-              titleSw="Hakuna kumbukumbu za NextSMS bado"
-              titleEn="No NextSMS delivery logs recorded yet"
+              titleSw="Hakuna kumbukumbu za SMS bado"
+              titleEn="No SMS delivery logs recorded yet"
             />
           ) : (
             <div className="overflow-x-auto">

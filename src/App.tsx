@@ -27,12 +27,13 @@ import { MerchantDashboardView } from './components/MerchantDashboardView';
 import { InventoryAndUnitManager } from './components/InventoryAndUnitManager';
 import { HybridAnalyticsDashboard } from './components/HybridAnalyticsDashboard';
 import { FullPageMarketplaceMap } from './components/FullPageMarketplaceMap';
+import { MerchantRouteBatchMapView } from './components/MerchantRouteBatchMapView';
 import { DashboardOnlineBadge } from './components/DashboardOnlineBadge';
 import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
 import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
 import { ProfileEditView, SettingsView } from './components/AccountPages';
 import { BackendOfflineBanner } from './components/DatabaseStateBanner';
-import { OfflineIndicator } from './components/OfflineIndicator';
+
 import {
   SokoFloatingBottomNav,
   type FloatingBottomNavTab,
@@ -115,6 +116,7 @@ function SinglePlatformShell() {
         saved === 'sokoni' ||
         saved === 'pos' ||
         saved === 'orders' ||
+        saved === 'route-batches' ||
         saved === 'inventory' ||
         saved === 'warehouse' ||
         saved === 'reports' ||
@@ -808,6 +810,10 @@ function SinglePlatformShell() {
                       />
                     ))}
 
+                  {merchantView === 'route-batches' && (
+                    <MerchantRouteBatchMapView locale={locale} />
+                  )}
+
                   {merchantView === 'map' && activeProfile.role === 'RETAILER' && (
                     <FullPageMarketplaceMap
                       locale={locale}
@@ -888,7 +894,6 @@ function SinglePlatformShell() {
       )}
 
       {activePage === 'DASHBOARD' && !isMerchantRole && <DashboardOnlineBadge />}
-      <OfflineIndicator locale={locale} />
     </div>
   );
 }
