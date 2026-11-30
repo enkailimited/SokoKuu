@@ -108,7 +108,7 @@ UPDATE delivery_route_batches rb
             FROM orders o
            WHERE o.route_batch_id = rb.id
              AND o.delivery_zone_id IS NOT NULL
-           ORDER BY o.created_at DESC
+           ORDER BY o.placed_at DESC
            LIMIT 1),
          b.delivery_zone_id),
        total_orders_count = (SELECT COUNT(*)::int FROM orders o2 WHERE o2.route_batch_id = rb.id),
