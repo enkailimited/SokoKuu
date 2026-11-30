@@ -31,7 +31,7 @@ type ZoneDraft = {
   districtSlug: string;
   wardNames: string[];
   wardSlugs: string[];
-  street: string;
+  streetNames: string[];
   centerLatitude: string;
   centerLongitude: string;
   radiusKm: string;
@@ -49,7 +49,7 @@ const EMPTY_DRAFT: ZoneDraft = {
   districtSlug: '',
   wardNames: [],
   wardSlugs: [],
-  street: '',
+  streetNames: [],
   centerLatitude: '-6.7924',
   centerLongitude: '39.2083',
   radiusKm: '5',
@@ -69,6 +69,7 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
   const [wards, setWards] = useState<TzWard[]>([]);
   const [streets, setStreets] = useState<TzStreet[]>([]);
   const [wardFilter, setWardFilter] = useState('');
+  const [streetFilter, setStreetFilter] = useState('');
   const [locationLoading, setLocationLoading] = useState(true);
   const [resolveInput, setResolveInput] = useState({
     latitude: '',
@@ -85,6 +86,12 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
     const needle = wardFilter.trim().toLowerCase();
     return needle ? wards.filter((ward) => ward.name.toLowerCase().includes(needle)) : wards;
   }, [wards, wardFilter]);
+  const visibleStreets = useMemo(() => {
+    const needle = streetFilter.trim().toLowerCase();
+    return needle
+      ? streets.filter((street) => street.name.toLowerCase().includes(needle))
+      : streets;
+  }, [streets, streetFilter]);
 
   async function load() {
     const list = await SokoApiClient.get<DeliveryZone[]>('/admin/delivery-zones');
@@ -147,12 +154,14 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
     const selectedWards = draft.wardSlugs
       .map((slug) => wards.find((ward) => ward.slug === slug))
       .filter((ward): ward is TzWard => Boolean(ward));
-    const street = streets.find((row) => row.name === draft.street) ?? null;
+    const selectedStreets = draft.streetNames
+      .map((name) => streets.find((row) => row.name === name))
+      .filter((street): street is TzStreet => Boolean(street));
     const estimate = estimateTanzaniaZoneGeometry({
       regionSlug: draft.regionSlug,
       districtSlug: draft.districtSlug,
       wards: selectedWards,
-      street,
+      streets: selectedStreets,
     });
     if (!estimate) return;
     setDraft((current) =>
@@ -165,7 +174,7 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
             radiusKm: String(estimate.radiusKm),
           },
     );
-  }, [draft.regionSlug, draft.districtSlug, draft.wardSlugs, draft.street, draft.geoEstimateSource, wards, streets]);
+  }, [draft.regionSlug, draft.districtSlug, draft.wardSlugs, draft.streetNames, draft.geoEstimateSource, wards, streets]);
 
   async function run(task: () => Promise<unknown>, success?: string) {
     setBusy(true);
@@ -189,9 +198,15 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
     const districtSlug = district?.slug ?? '';
     const wardRows =
       regionSlug && districtSlug ? await getTanzaniaWards(regionSlug, districtSlug) : [];
-    const selectedWards = zone.coveredWards
+    const selectedWard = zone.coveredWards
       .map((name) => wardRows.find((row) => row.name === name))
-      .filter((ward): ward is TzWard => Boolean(ward));
+      .find((ward): ward is TzWard => Boolean(ward));
+    const streetRows = selectedWard
+      ? await getTanzaniaStreets(regionSlug, districtSlug, selectedWard.slug)
+      : [];
+    const streetNames = zone.coveredStreets.filter((name) =>
+      streetRows.some((row) => row.name === name),
+    );
 
     setDraft({
       id: zone.id,
@@ -202,9 +217,9 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
       regionSlug,
       district: zone.district ?? '',
       districtSlug,
-      wardNames: selectedWards.map((ward) => ward.name),
-      wardSlugs: selectedWards.map((ward) => ward.slug),
-      street: zone.coveredStreets[0] ?? '',
+      wardNames: selectedWard ? [selectedWard.name] : [],
+      wardSlugs: selectedWard ? [selectedWard.slug] : [],
+      streetNames,
       centerLatitude: String(zone.centerLatitude),
       centerLongitude: String(zone.centerLongitude),
       radiusKm: String(zone.radiusKm),
@@ -212,6 +227,7 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
       isActive: zone.isActive,
     });
     setWardFilter('');
+    setStreetFilter('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -226,28 +242,29 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
       centerLongitude: Number(draft.centerLongitude),
       radiusKm: Number(draft.radiusKm),
       coveredWards: draft.wardNames,
-      coveredStreets: draft.street ? [draft.street.trim()] : [],
+      coveredStreets: draft.streetNames,
       geoEstimateSource: draft.geoEstimateSource,
       isActive: draft.isActive,
     };
   }
 
-  function toggleWard(ward: TzWard) {
+  function selectWard(ward: TzWard) {
+    setDraft((current) => ({
+      ...current,
+      wardNames: [ward.name],
+      wardSlugs: [ward.slug],
+      streetNames: [],
+      geoEstimateSource: 'TANZANIA_LOOKUP',
+    }));
+    setStreetFilter('');
+  }
+
+  function toggleStreet(street: TzStreet) {
     setDraft((current) => {
-      const selected = current.wardSlugs.includes(ward.slug);
-      const wardSlugs = selected
-        ? current.wardSlugs.filter((slug) => slug !== ward.slug)
-        : [...current.wardSlugs, ward.slug];
-      const wardNames = wardSlugs
-        .map((slug) => wards.find((row) => row.slug === slug)?.name)
-        .filter((name): name is string => Boolean(name));
-      return {
-        ...current,
-        wardSlugs,
-        wardNames,
-        street: wardSlugs[0] === current.wardSlugs[0] ? current.street : '',
-        geoEstimateSource: 'TANZANIA_LOOKUP',
-      };
+      const streetNames = current.streetNames.includes(street.name)
+        ? current.streetNames.filter((name) => name !== street.name)
+        : [...current.streetNames, street.name];
+      return { ...current, streetNames, geoEstimateSource: 'TANZANIA_LOOKUP' };
     });
   }
 
@@ -330,9 +347,10 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                   districtSlug: '',
                   wardNames: [],
                   wardSlugs: [],
-                  street: '',
+                  streetNames: [],
                   geoEstimateSource: 'TANZANIA_LOOKUP',
                 });
+                setStreetFilter('');
               }}
             >
               <option value="">
@@ -362,9 +380,10 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                   districtSlug: district?.slug ?? '',
                   wardNames: [],
                   wardSlugs: [],
-                  street: '',
+                  streetNames: [],
                   geoEstimateSource: 'TANZANIA_LOOKUP',
                 });
+                setStreetFilter('');
               }}
             >
               <option value="">
@@ -384,9 +403,7 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-semibold text-slate-700">
-              {sw
-                ? 'Kata / Ward (chagua moja au zaidi)'
-                : 'Wards (select one or more)'}
+              {sw ? 'Kata / Ward (chagua moja)' : 'Ward (select one)'}
             </span>
             <input
               className={checkClass}
@@ -413,9 +430,10 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
                 className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-emerald-50"
               >
                 <input
-                  type="checkbox"
+                  type="radio"
+                  name="delivery-zone-ward"
                   checked={draft.wardSlugs.includes(ward.slug)}
-                  onChange={() => toggleWard(ward)}
+                  onChange={() => selectWard(ward)}
                 />
                 <span>
                   {ward.name}
@@ -428,33 +446,60 @@ export function AdminDeliveryZonesPanel({ locale = 'sw' }: { locale?: Locale }) 
           </div>
           {draft.wardNames.length > 0 && (
             <p className="text-xs text-emerald-700">
-              {sw ? 'Kata zilizochaguliwa' : 'Selected wards'}: {draft.wardNames.join(', ')}
+              {sw ? 'Kata iliyochaguliwa' : 'Selected ward'}: {draft.wardNames.join(', ')}
             </p>
           )}
         </div>
 
-        <label className="block">
-          {sw ? 'Mtaa / Street (hiari, kata ya kwanza)' : 'Street (optional, from the first ward)'}
-          <select
-            className={checkClass}
-            disabled={!primaryWardSlug}
-            value={draft.street}
-            onChange={(e) =>
-              setDraft({ ...draft, street: e.target.value, geoEstimateSource: 'TANZANIA_LOOKUP' })
-            }
-          >
-            <option value="">
-              {!primaryWardSlug
-                ? sw ? 'Chagua kata kwanza' : 'Select a ward first'
-                : sw ? 'Chagua mtaa (hiari)' : 'Select street (optional)'}
-            </option>
-            {streets.map((street) => (
-              <option key={`${street.name}-${street.postcode}`} value={street.name}>
-                {street.name} · {street.postcode}
-              </option>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-700">
+              {sw
+                ? 'Mtaa / Street (chagua moja au zaidi, kutoka kata iliyochaguliwa)'
+                : 'Streets (select one or more, from the selected ward)'}
+            </span>
+            <input
+              className={checkClass}
+              placeholder={sw ? 'Tafuta mtaa...' : 'Search streets...'}
+              value={streetFilter}
+              disabled={!primaryWardSlug}
+              onChange={(e) => setStreetFilter(e.target.value)}
+            />
+          </div>
+          <div className="max-h-56 overflow-y-auto rounded-md border border-slate-200 p-2">
+            {!primaryWardSlug && (
+              <p className="p-2 text-xs text-slate-500">
+                {sw ? 'Chagua kata kwanza.' : 'Select a ward first.'}
+              </p>
+            )}
+            {primaryWardSlug && visibleStreets.length === 0 && (
+              <p className="p-2 text-xs text-slate-500">
+                {sw ? 'Hakuna mtaa inayolingana.' : 'No matching streets.'}
+              </p>
+            )}
+            {visibleStreets.map((street) => (
+              <label
+                key={`${street.name}-${street.postcode}`}
+                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-emerald-50"
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.streetNames.includes(street.name)}
+                  onChange={() => toggleStreet(street)}
+                />
+                <span>
+                  {street.name}
+                  <span className="ml-2 text-xs text-slate-500">{street.postcode}</span>
+                </span>
+              </label>
             ))}
-          </select>
-        </label>
+          </div>
+          {draft.streetNames.length > 0 && (
+            <p className="text-xs text-emerald-700">
+              {sw ? 'Mitaa iliyochaguliwa' : 'Selected streets'}: {draft.streetNames.join(', ')}
+            </p>
+          )}
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block">

@@ -223,7 +223,7 @@ export interface TanzaniaZoneGeometryInput {
   regionSlug: string;
   districtSlug: string;
   wards: TzWard[];
-  street?: TzStreet | null;
+  streets?: TzStreet[];
 }
 
 export interface TanzaniaZoneGeometryEstimate {
@@ -251,18 +251,22 @@ export function estimateTanzaniaZoneGeometry(
     signedHash(`${input.districtSlug}:lng`) * anchor.lngRadiusKm,
   );
 
-  const points = input.wards.map((ward) => {
+  const points = input.wards.flatMap((ward) => {
     const wardPoint = shiftByKm(
       districtPoint,
       signedHash(`${ward.slug}:lat`) * WARD_OFFSET_KM,
       signedHash(`${ward.slug}:lng`) * WARD_OFFSET_KM,
     );
-    if (!input.street || input.street.ward_slug !== ward.slug) return wardPoint;
-    return shiftByKm(
-      wardPoint,
-      signedHash(`${input.street.postcode}:${input.street.name}:lat`) * STREET_OFFSET_KM,
-      signedHash(`${input.street.postcode}:${input.street.name}:lng`) * STREET_OFFSET_KM,
-    );
+    const streetPoints = (input.streets ?? [])
+      .filter((street) => street.ward_slug === ward.slug)
+      .map((street) =>
+        shiftByKm(
+          wardPoint,
+          signedHash(`${street.postcode}:${street.name}:lat`) * STREET_OFFSET_KM,
+          signedHash(`${street.postcode}:${street.name}:lng`) * STREET_OFFSET_KM,
+        ),
+      );
+    return streetPoints.length > 0 ? streetPoints : [wardPoint];
   });
 
   const centre = {
@@ -280,8 +284,8 @@ export function estimateTanzaniaZoneGeometry(
     longitude: Number(centre.longitude.toFixed(6)),
     radiusKm,
     sampleCount: points.length,
-    basis: input.street
-      ? `${input.wards.length} kata + mtaa ${input.street.name}`
+    basis: input.streets?.length
+      ? `${input.wards.length} kata + ${input.streets.length} mtaa`
       : `${input.wards.length} kata`,
   };
 }
