@@ -28,7 +28,6 @@ import { InventoryAndUnitManager } from './components/InventoryAndUnitManager';
 import { HybridAnalyticsDashboard } from './components/HybridAnalyticsDashboard';
 import { FullPageMarketplaceMap } from './components/FullPageMarketplaceMap';
 import { MerchantRouteBatchMapView } from './components/MerchantRouteBatchMapView';
-import { DashboardOnlineBadge } from './components/DashboardOnlineBadge';
 import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
 import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
 import { ProfileEditView, SettingsView } from './components/AccountPages';
@@ -893,7 +892,6 @@ function SinglePlatformShell() {
         />
       )}
 
-      {activePage === 'DASHBOARD' && !isMerchantRole && <DashboardOnlineBadge />}
     </div>
   );
 }

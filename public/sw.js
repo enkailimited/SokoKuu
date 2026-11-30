@@ -3,9 +3,9 @@
 // Intercepts navigation shells, static bundles, and offline POS/Catalog mutations.
 // ============================================================================
 
-const SHELL_CACHE = 'sokokuu-shell-v11';
-const STATIC_CACHE = 'sokokuu-static-v11';
-const API_CACHE = 'sokokuu-api-v11';
+const SHELL_CACHE = 'sokokuu-shell-v12';
+const STATIC_CACHE = 'sokokuu-static-v12';
+const API_CACHE = 'sokokuu-api-v12';
 
 const PRECACHE_URLS = [
   '/',
