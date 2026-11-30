@@ -17,10 +17,12 @@ export class MonetizationService {
   async fees() {
     const [config, totals] = await Promise.all([this.feeConfig(), this.db.$queryRaw`
       SELECT b.id AS "businessProfileId", b.business_name AS "businessName", e.seller_role AS "sellerRole",
+        e.party_side AS "partySide", e.party_role AS "partyRole", e.billing_week_key AS "billingWeekKey",
         e.settlement_status AS "settlementStatus", b.service_wallet_balance_tzs::text AS "walletBalanceTzs",
         SUM(e.total_fee_tzs)::text AS "totalFeeTzs", COUNT(*)::int AS "orderCount"
       FROM merchant_service_fee_entries e JOIN business_profiles b ON b.id=e.business_profile_id
-      GROUP BY b.id, b.business_name, b.service_wallet_balance_tzs, e.seller_role, e.settlement_status ORDER BY b.business_name LIMIT 500
+      GROUP BY b.id, b.business_name, b.service_wallet_balance_tzs, e.seller_role, e.party_side,
+               e.party_role, e.billing_week_key, e.settlement_status ORDER BY b.business_name LIMIT 500
     `]);
     return { config, totals };
   }
@@ -29,6 +31,8 @@ export class MonetizationService {
       const config = await tx.platformServiceFeeConfig.update({ where: { id: FEE_CONFIG_ID }, data: {
         ...dto,
         feePerUnitTzs: dto.feePerUnitTzs === undefined ? undefined : BigInt(dto.feePerUnitTzs),
+        sellerFeePerUnitTzs: dto.sellerFeePerUnitTzs === undefined ? undefined : BigInt(dto.sellerFeePerUnitTzs),
+        buyerFeePerUnitTzs: dto.buyerFeePerUnitTzs === undefined ? undefined : BigInt(dto.buyerFeePerUnitTzs),
         minPaymentThresholdTzs: dto.minPaymentThresholdTzs === undefined ? undefined : BigInt(dto.minPaymentThresholdTzs),
         updatedByAdminId: adminId,
       } });

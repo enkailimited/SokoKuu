@@ -6,7 +6,7 @@ import { BoostConfig, FeeConfig, Sponsorship, growthButton as button, growthCard
 export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
   const sw = locale === 'sw';
   const [fee, setFee] = useState<FeeConfig>(); const [boost, setBoost] = useState<BoostConfig>();
-  const [totals, setTotals] = useState<Array<{ businessProfileId: string; businessName: string; totalFeeTzs: string; walletBalanceTzs?: string; settlementStatus: string; orderCount: number }>>([]);
+  const [totals, setTotals] = useState<Array<{ businessProfileId: string; businessName: string; sellerRole?: string; partySide?: string; partyRole?: string; billingWeekKey?: string; totalFeeTzs: string; walletBalanceTzs?: string; settlementStatus: string; orderCount: number }>>([]);
   const [merchants, setMerchants] = useState<Array<{ id: string; businessName: string }>>([]);
   const [sponsors, setSponsors] = useState<Sponsorship[]>([]);
   const [credit, setCredit] = useState({ businessProfileId: '', amountTzs: '1000', reason: '' });
@@ -18,12 +18,39 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
   }
   useEffect(() => { void load().catch(e => setNotice(growthError(e))); }, []);
   async function run(task: () => Promise<unknown>) { setBusy(true); setNotice(''); try { await task(); await load(); setNotice(sw ? 'Imehifadhiwa.' : 'Saved.'); } catch(e) { setNotice(growthError(e)); } finally { setBusy(false); } }
+  const billingMode = !fee
+    ? 'NONE'
+    : fee.isBuyerFeeEnabled
+      ? fee.isSellerFeeEnabled !== false ? 'DOUBLE' : 'BUYER'
+      : fee.isSellerFeeEnabled !== false ? 'SELLER' : 'NONE';
+  function setBillingMode(mode: 'SELLER' | 'BUYER' | 'DOUBLE') {
+    setFee(current => current ? {
+      ...current,
+      isSellerFeeEnabled: mode !== 'BUYER',
+      isBuyerFeeEnabled: mode !== 'SELLER',
+    } : current);
+  }
   if (!fee || !boost) return <div className={card}><p role="status">{notice || (sw ? 'Inapakia…' : 'Loading…')}</p><button onClick={() => void load().catch(e => setNotice(growthError(e)))}>↻ {sw ? 'Jaribu tena' : 'Retry'}</button></div>;
   return <div className="space-y-6"><h2 className="text-xl font-bold">{sw ? 'Mapato & Boost' : 'Service Fees & Ranking'}</h2>{notice && <p role="status">{notice}</p>}
-    <form className={card} onSubmit={e => { e.preventDefault(); void run(() => SokoApiClient.patch('/admin/monetization/service-fees', { isEnabled: fee.isEnabled, feePerUnitTzs: fee.feePerUnitTzs, minPaymentThresholdTzs: fee.minPaymentThresholdTzs, passThroughGatewayFee: fee.passThroughGatewayFee, gatewayFeeBps: fee.gatewayFeeBps, applicableRoles: fee.applicableRoles, eligibleUnitCodes: fee.eligibleUnitCodes })); }}>
+    <form className={card} onSubmit={e => { e.preventDefault(); void run(() => SokoApiClient.patch('/admin/monetization/service-fees', { isEnabled: fee.isEnabled, isSellerFeeEnabled: fee.isSellerFeeEnabled ?? true, isBuyerFeeEnabled: fee.isBuyerFeeEnabled ?? false, feePerUnitTzs: fee.feePerUnitTzs, sellerFeePerUnitTzs: fee.sellerFeePerUnitTzs ?? fee.feePerUnitTzs, buyerFeePerUnitTzs: fee.buyerFeePerUnitTzs ?? fee.feePerUnitTzs, minPaymentThresholdTzs: fee.minPaymentThresholdTzs, passThroughGatewayFee: fee.passThroughGatewayFee, gatewayFeeBps: fee.gatewayFeeBps, applicableRoles: fee.applicableRoles, sellerTargetRoles: fee.sellerTargetRoles ?? ['SUPPLIER'], buyerTargetRoles: fee.buyerTargetRoles ?? ['WHOLESALER'], eligibleUnitCodes: fee.eligibleUnitCodes })); }}>
       <h3 className="font-bold">{sw ? 'Ada ya Katoni / Kreti' : 'Carton / Crate service fees'}</h3>
       <label className="flex gap-3"><input type="checkbox" role="switch" checked={fee.isEnabled} onChange={e=>setFee({...fee,isEnabled:e.target.checked})}/>{sw ? 'Washa / Zima Makato ya Huduma' : 'Enable / Disable service fees'}</label>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-semibold">{sw ? 'Njia ya Malipo (gusa mara moja)' : 'Billing mode (one tap)'}</legend>
+        <div className="flex flex-wrap gap-2">
+          {([['SELLER', sw ? 'Muuzaji pekee' : 'Seller-Only'], ['BUYER', sw ? 'Mnunuzi pekee' : 'Buyer-Only'], ['DOUBLE', sw ? 'Pande zote' : 'Double-Sided']] as const).map(([mode,label]) => (
+            <button key={mode} type="button" aria-pressed={billingMode===mode} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${billingMode===mode ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-300 bg-white text-slate-700'}`} onClick={()=>setBillingMode(mode)}>{label}</button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">{sw ? 'Chaguo hili huweka pande zinazotozwa; bonyeza Hifadhi kutekeleza.' : 'This sets which sides are billed; press Save to apply.'}</p>
+      </fieldset>
       <label className="block">{sw ? 'Ada kwa kipimo (TZS)' : 'Rate per unit (TZS)'}<input className={input} required inputMode="numeric" pattern="[0-9]{1,12}" value={fee.feePerUnitTzs} onChange={e=>setFee({...fee,feePerUnitTzs:e.target.value})}/></label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex gap-3"><input type="checkbox" role="switch" checked={fee.isSellerFeeEnabled ?? true} onChange={e=>setFee({...fee,isSellerFeeEnabled:e.target.checked})}/>{sw ? 'Ada kwa Muuzaji (Supplier)' : 'Seller fee (Supplier)'}</label>
+        <label className="flex gap-3"><input type="checkbox" role="switch" checked={fee.isBuyerFeeEnabled ?? false} onChange={e=>setFee({...fee,isBuyerFeeEnabled:e.target.checked})}/>{sw ? 'Ada kwa Mnunuzi (Wholesaler)' : 'Buyer fee (Wholesaler)'}</label>
+        <label className="block">{sw ? 'Ada ya Muuzaji / kipimo (TZS)' : 'Seller rate / unit (TZS)'}<input className={input} required inputMode="numeric" pattern="[0-9]{1,12}" value={fee.sellerFeePerUnitTzs ?? fee.feePerUnitTzs} onChange={e=>setFee({...fee,sellerFeePerUnitTzs:e.target.value})}/></label>
+        <label className="block">{sw ? 'Ada ya Mnunuzi / kipimo (TZS)' : 'Buyer rate / unit (TZS)'}<input className={input} required inputMode="numeric" pattern="[0-9]{1,12}" value={fee.buyerFeePerUnitTzs ?? fee.feePerUnitTzs} onChange={e=>setFee({...fee,buyerFeePerUnitTzs:e.target.value})}/></label>
+      </div>
       <label className="block">{sw ? 'Kima cha chini cha MNO (TZS)' : 'Minimum MNO checkout (TZS)'}<input className={input} required inputMode="numeric" pattern="[0-9]{1,15}" value={fee.minPaymentThresholdTzs} onChange={e=>setFee({...fee,minPaymentThresholdTzs:e.target.value})}/></label>
       <label className="flex gap-3"><input type="checkbox" role="switch" checked={fee.passThroughGatewayFee} onChange={e=>setFee({...fee,passThroughGatewayFee:e.target.checked})}/>{sw ? 'Beba Gharama ya MNO +2% Kwenye Bili' : 'Pass MNO gateway fee through to the bill'}</label>
       <label className="block">{sw ? 'Asilimia ya Mtandao (bps)' : 'Gateway fee (bps)'}<input className={input} type="number" required min={0} max={9999} step="1" value={fee.gatewayFeeBps} onChange={e=>setFee({...fee,gatewayFeeBps:Number(e.target.value)})}/></label>
@@ -31,7 +58,7 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
       <div className="flex flex-wrap gap-4">{['CARTON','CRATE','DOZEN','PACK','UNIT','SACK_25KG','SACK_50KG'].map(unit=><label key={unit}><input type="checkbox" checked={fee.eligibleUnitCodes.includes(unit)} onChange={e=>setFee({...fee,eligibleUnitCodes:e.target.checked?[...fee.eligibleUnitCodes,unit]:fee.eligibleUnitCodes.filter(x=>x!==unit)})}/> {unit}</label>)}</div>
       <p className="text-sm text-slate-500">{sw ? 'Ada huhesabiwa baada ya mzigo kupokelewa tu.' : 'Fees accrue only after delivery is completed.'}</p>
       <button className={button} disabled={busy || !fee.applicableRoles.length || !fee.eligibleUnitCodes.length}>{sw?'Hifadhi':'Save'}</button>
-      <div className="overflow-auto"><table className="w-full text-sm text-left"><thead><tr><th>Merchant</th><th>{sw?'Oda':'Orders'}</th><th>TZS</th><th>{sw?'Hali':'Status'}</th><th>{sw?'Salio':'Wallet'}</th><th>{sw?'Bonus':'Credit'}</th></tr></thead><tbody>{totals.map(t=><tr key={`${t.businessProfileId}-${t.settlementStatus}`}><td>{t.businessName}</td><td>{t.orderCount}</td><td>{tzs(t.totalFeeTzs)}</td><td>{t.settlementStatus}</td><td>{tzs(t.walletBalanceTzs)}</td><td><button type="button" className="text-xs font-semibold text-emerald-700" onClick={()=>setCredit({...credit,businessProfileId:t.businessProfileId})}>{sw?'Ongeza Salio la Bonus':'Grant wallet credit'}</button></td></tr>)}</tbody></table>{!totals.length && <p>{sw?'Hakuna ada bado.':'No accrued fees yet.'}</p>}</div>
+      <div className="overflow-auto"><table className="w-full text-sm text-left"><thead><tr><th>Merchant</th><th>{sw?'Upande':'Side'}</th><th>{sw?'Wiki':'Week'}</th><th>{sw?'Oda':'Orders'}</th><th>TZS</th><th>{sw?'Hali':'Status'}</th><th>{sw?'Salio':'Wallet'}</th><th>{sw?'Bonus':'Credit'}</th></tr></thead><tbody>{totals.map(t=><tr key={`${t.businessProfileId}-${t.partySide ?? 'SELLER'}-${t.billingWeekKey ?? '-'}-${t.settlementStatus}`}><td>{t.businessName}</td><td>{t.partySide ?? 'SELLER'}</td><td>{t.billingWeekKey ?? '—'}</td><td>{t.orderCount}</td><td>{tzs(t.totalFeeTzs)}</td><td>{t.settlementStatus}</td><td>{tzs(t.walletBalanceTzs)}</td><td><button type="button" className="text-xs font-semibold text-emerald-700" onClick={()=>setCredit({...credit,businessProfileId:t.businessProfileId})}>{sw?'Ongeza Salio la Bonus':'Grant wallet credit'}</button></td></tr>)}</tbody></table>{!totals.length && <p>{sw?'Hakuna ada bado.':'No accrued fees yet.'}</p>}</div>
     </form>
     <form className={card} onSubmit={e=>{e.preventDefault(); if(!credit.businessProfileId) return; void run(async () => { await SokoApiClient.post(`/admin/monetization/merchants/${credit.businessProfileId}/credit-wallet`, { amountTzs: credit.amountTzs, reason: credit.reason || undefined }); setCredit({ ...credit, businessProfileId: '', reason: '' }); }); }}>
       <h3 className="font-bold">{sw?'Ongeza Salio la Bonus (Merchant Wallet)':'Grant promotional wallet credit'}</h3>

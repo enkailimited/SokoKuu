@@ -75,11 +75,13 @@ import { ManagedOrderInterceptorPanel } from './ManagedOrderInterceptorPanel';
 import { OptimizationLabPanel } from './OptimizationLabPanel';
 import { SalesLeadsDashboard } from './SalesLeadsDashboard';
 import { SalesStaffManagement } from './SalesStaffManagement';
+import { AdminDeliveryZonesPanel } from './AdminDeliveryZonesPanel';
 import { AdminMonetizationPanel } from './AdminMonetizationPanel';
 import { AdminSupportDeskPanel, SupportOpenCount } from './AdminSupportDeskPanel';
 import { WholesalerEodReconciliation } from './WholesalerEodReconciliation';
 
 export type AdminSectionKey =
+  | 'delivery_zones'
   | 'monetization'
   | 'support'
   | 'metrics'
@@ -855,6 +857,14 @@ export function SuperAdminDashboardLayout({
       icon: Tag,
     },
     {
+      key: 'delivery_zones',
+      labelSw: 'Kanda za Usafirishaji',
+      labelEn: 'Delivery Zones',
+      metaSw: 'Kanda · Wards · GPS',
+      metaEn: 'Zones · Wards · GPS',
+      icon: MapPin,
+    },
+    {
       key: 'monetization', labelSw: 'Mapato & Boost', labelEn: 'Service Fees & Ranking', metaSw: 'Ada · Sponsored', metaEn: 'Fees · Sponsored', icon: Tag,
     },
     {
@@ -1141,6 +1151,7 @@ export function SuperAdminDashboardLayout({
         )}
 
         {/* VIEW 2A: REGISTERED MERCHANTS LIST & SETTINGS */}
+        {activeSection === 'delivery_zones' && <AdminDeliveryZonesPanel locale={locale} />}
         {activeSection === 'monetization' && <AdminMonetizationPanel locale={locale} />}
         {activeSection === 'support' && <AdminSupportDeskPanel locale={locale} />}
         {activeSection === 'merchants' && <AdminMerchantsDirectoryPanel locale={locale} />}

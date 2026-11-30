@@ -3,12 +3,46 @@ export const growthButton = 'rounded-lg bg-emerald-700 px-4 py-2 text-sm font-se
 export const growthCard = 'rounded-2xl border border-slate-200 bg-white p-5 space-y-4';
 export function growthError(error: unknown) { return error instanceof Error ? error.message : 'Imeshindikana. Jaribu tena / Please try again.'; }
 export function tzs(value: string | undefined) { return `${BigInt(value || '0').toLocaleString()} TZS`; }
-export interface FeeConfig { isEnabled: boolean; feePerUnitTzs: string; minPaymentThresholdTzs: string; passThroughGatewayFee: boolean; gatewayFeeBps: number; applicableRoles: string[]; eligibleUnitCodes: string[] }
+export interface FeeConfig {
+  isEnabled: boolean;
+  isSellerFeeEnabled?: boolean;
+  isBuyerFeeEnabled?: boolean;
+  feePerUnitTzs: string;
+  sellerFeePerUnitTzs?: string;
+  buyerFeePerUnitTzs?: string;
+  minPaymentThresholdTzs: string;
+  passThroughGatewayFee: boolean;
+  gatewayFeeBps: number;
+  applicableRoles: string[];
+  sellerTargetRoles?: string[];
+  buyerTargetRoles?: string[];
+  eligibleUnitCodes: string[];
+}
+export interface WeeklyFeeBreakdown {
+  billingWeekKey: string;
+  eligibleUnitCount: number;
+  totalFeeTzs: string;
+  entryCount: number;
+}
+export interface RecentUnbilledFee {
+  orderId: string;
+  partySide: string;
+  partyRole: string;
+  billingWeekKey: string;
+  eligibleUnitCount: number;
+  totalFeeTzs: string;
+  createdAt: string;
+  order: { orderRef: string; status: string };
+}
 export interface WalletSummary {
+  isApplicableToMe: boolean;
   serviceWalletBalanceTzs: string;
+  unbilledTotalTzs?: string;
   unbilledFeesTzs: string;
   unbilledOrderCount: number;
-  config: Pick<FeeConfig, 'isEnabled' | 'feePerUnitTzs' | 'minPaymentThresholdTzs' | 'passThroughGatewayFee' | 'gatewayFeeBps'>;
+  weeklyBreakdown?: WeeklyFeeBreakdown[];
+  recentUnbilledOrders?: RecentUnbilledFee[];
+  config: Pick<FeeConfig, 'isEnabled' | 'feePerUnitTzs' | 'sellerFeePerUnitTzs' | 'buyerFeePerUnitTzs' | 'minPaymentThresholdTzs' | 'passThroughGatewayFee' | 'gatewayFeeBps'>;
   transactions: WalletTransaction[];
   page: number;
   limit: number;
@@ -17,8 +51,8 @@ export interface WalletSummary {
 export interface WalletTransaction {
   id: string;
   txRef: string;
-  txType: 'TOP_UP' | 'FEE_DEDUCTION' | 'FEE_SETTLEMENT' | 'SPONSORED_BOOST' | 'ADMIN_CREDIT';
-  purpose: 'WALLET_TOPUP' | 'SETTLE_UNBILLED_FEES' | 'DAILY_BOOST' | 'WEEKLY_BOOST';
+  txType: 'TOP_UP' | 'FEE_DEDUCTION' | 'FEE_AUTO_DEDUCTION' | 'FEE_INSTANT_PAY' | 'FEE_SETTLEMENT' | 'FEE_WEEKLY_SETTLEMENT' | 'SPONSORED_BOOST' | 'ADMIN_CREDIT';
+  purpose: 'WALLET_TOPUP' | 'PAY_SINGLE_ORDER_FEE' | 'SETTLE_UNBILLED_FEES' | 'SETTLE_WEEKLY_FEES' | 'DAILY_BOOST' | 'WEEKLY_BOOST';
   baseAmountTzs: string;
   gatewayFeeTzs: string;
   totalChargedTzs: string;
@@ -31,5 +65,84 @@ export interface WalletTransaction {
 export interface BoostConfig { isSponsoredBoostEnabled: boolean; organicVelocityWeight: number; proximityWeight: number; sponsoredBoostWeight: number; dailySponsorshipPriceTzs: string; weeklySponsorshipPriceTzs: string; dailyBoostMultiplier: number; weeklyBoostMultiplier: number }
 export interface Sponsorship { id: string; businessProfileId: string; tierCode: string; status: string; amountPaidTzs: string; startsAt: string; expiresAt: string; boostMultiplier: number; merchant?: { businessName: string } }
 export interface SupportOrder { id: string; orderRef: string; status: string; buyerUserId: string; driverUserId: string | null; seller: { businessName: string; logoCdnUrl: string | null }; review: { id: string } | null }
+
+export interface DeliveryZone {
+  id: string;
+  code: string;
+  name: string;
+  region: string;
+  centerLatitude: number;
+  centerLongitude: number;
+  radiusKm: number;
+  coveredWards: string[];
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface FleetDriver {
+  id: string;
+  businessProfileId: string;
+  driverUserId: string;
+  vehicleType: string;
+  maxCartonCapacity: number;
+  plateNumber: string | null;
+  fleetStatus: string;
+  isDriverOnline: boolean;
+  activeBatchCount: number;
+  lastDispatchedAt: string | null;
+  driver: { id: string; fullName: string; phoneE164: string; isActive: boolean };
+}
+export interface FleetSummary {
+  drivers: FleetDriver[];
+  vehicleCapacityPresets: Record<string, number>;
+  defaultUnassignedBatchMaxCartons: number;
+}
+export interface DeliveryBatch {
+  id: string;
+  batchCode: string;
+  sellerBusinessId: string;
+  zoneWard: string;
+  scheduledDate: string;
+  status: string;
+  deliveryZone: { id: string; code: string; name: string } | null;
+  assignedDriver: { id: string; fullName: string; phoneE164: string } | null;
+  autoCreated: boolean;
+  totalOrdersCount: number;
+  totalCartonsCount: number;
+  maxCartonLimit: number;
+  totalValueTzs: string;
+  recommendedVehicleType: string | null;
+  queuePosition: number;
+  assignedDriverIds: string[];
+}
+export interface RankedDriver {
+  rank: number;
+  driverUserId: string;
+  driverName: string;
+  phoneE164: string;
+  vehicleType: string;
+  maxCartonCapacity: number;
+  plateNumber: string | null;
+  activeBatchCount: number;
+  lastDispatchedAt: string | null;
+  distanceKm: number | null;
+  suitable: boolean;
+}
+export interface DriverQueue {
+  batchId: string;
+  batchCode: string;
+  requiredCartons: number;
+  queuePosition: number;
+  eligibleDriverCount: number;
+  ranked: RankedDriver[];
+  suggestedSplit: Array<{
+    driverUserId: string;
+    driverName: string;
+    vehicleType: string;
+    maxCartonCapacity: number;
+    assignedCartons: number;
+    orderIds: string[];
+  }>;
+}
 export function openOrderHelp(orderId?: string) { window.dispatchEvent(new CustomEvent('sokokuu:help', { detail: { orderId } })); }
 export const feedbackTags = [ ['COMPLETE','Mzigo Umetimia ✓','Complete goods ✓'], ['FAST','Kasi Nzuri ⚡','Fast service ⚡'], ['VALUE','Bei Nafuu','Good value'], ['COMMUNICATION','Mawasiliano Mazuri','Good communication'], ['LATE','Mzigo Umechelewa','Late delivery'], ['MISSING','Bidhaa Zimepungua','Missing goods'] ];

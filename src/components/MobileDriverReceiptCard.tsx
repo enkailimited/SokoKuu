@@ -158,6 +158,9 @@ export function MobileDriverReceiptCard({ locale = 'sw' }: { locale?: Locale }) 
   const [driverPosition, setDriverPosition] = useState<{ lat: number; lng: number } | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [checkedWaypoints, setCheckedWaypoints] = useState<Record<string, boolean>>({});
+  const [isOnline, setIsOnline] = useState(true);
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [shiftError, setShiftError] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
 
   const selectedStop = useMemo(
@@ -227,6 +230,34 @@ export function MobileDriverReceiptCard({ locale = 'sw' }: { locale?: Locale }) 
   useEffect(() => {
     void loadDeliveries();
   }, [loadDeliveries]);
+
+  useEffect(() => {
+    void SokoApiClient.get<{ isDriverOnline: boolean }>('/driver/shift-status')
+      .then((res) => setIsOnline(res.isDriverOnline !== false))
+      .catch(() => {
+        // Keep the default online state if the shift endpoint is unavailable.
+      });
+  }, []);
+
+  async function toggleShift() {
+    const next = !isOnline;
+    setShiftBusy(true);
+    setShiftError(null);
+    try {
+      await SokoApiClient.patch('/driver/shift-status', { isDriverOnline: next });
+      setIsOnline(next);
+    } catch (err) {
+      setShiftError(
+        err instanceof Error
+          ? err.message
+          : isSw
+            ? 'Imeshindikana kubadilisha hali ya zamu.'
+            : 'Failed to update shift status.',
+      );
+    } finally {
+      setShiftBusy(false);
+    }
+  }
 
   const origin = driverPosition
     ? driverPosition
@@ -306,15 +337,43 @@ export function MobileDriverReceiptCard({ locale = 'sw' }: { locale?: Locale }) 
                 : 'Live SokoKuu deliveries with route map and step-by-step waypoint markers.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadDeliveries(true)}
-            className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 hover:bg-slate-50 cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {isSw ? 'Sasisha' : 'Refresh'}
-          </button>
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              disabled={shiftBusy}
+              aria-pressed={isOnline}
+              onClick={() => void toggleShift()}
+              className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer ${
+                isOnline
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-300 bg-white text-slate-600'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                aria-hidden="true"
+              />
+              {shiftBusy
+                ? isSw ? 'Inasasisha…' : 'Updating…'
+                : isOnline
+                  ? isSw ? 'Mzimu Upo (Online)' : 'Online'
+                  : isSw ? 'Nje ya Mzimu (Offline)' : 'Offline'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadDeliveries(true)}
+              className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 hover:bg-slate-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {isSw ? 'Sasisha' : 'Refresh'}
+            </button>
+          </div>
         </div>
+        {shiftError && (
+          <p role="alert" className="text-xs text-red-700">
+            {shiftError}
+          </p>
+        )}
 
         {backendOffline && (
           <BackendOfflineBanner locale={locale} onRetry={() => void loadDeliveries()} retrying={isLoading} />

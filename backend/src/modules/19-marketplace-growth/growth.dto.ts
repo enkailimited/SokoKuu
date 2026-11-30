@@ -2,11 +2,17 @@ import { Allow, ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, Is
 
 export class FeeConfigDto {
   @IsOptional() @IsBoolean() isEnabled?: boolean;
+  @IsOptional() @IsBoolean() isSellerFeeEnabled?: boolean;
+  @IsOptional() @IsBoolean() isBuyerFeeEnabled?: boolean;
   @IsOptional() @Matches(/^\d{1,12}$/) feePerUnitTzs?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/) sellerFeePerUnitTzs?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/) buyerFeePerUnitTzs?: string;
   @IsOptional() @Matches(/^\d{1,15}$/) minPaymentThresholdTzs?: string;
   @IsOptional() @IsBoolean() passThroughGatewayFee?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(9999) gatewayFeeBps?: number;
   @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsIn(['SUPPLIER', 'WHOLESALER'], { each: true }) applicableRoles?: string[];
+  @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsIn(['SUPPLIER', 'WHOLESALER'], { each: true }) sellerTargetRoles?: string[];
+  @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayUnique() @IsIn(['SUPPLIER', 'WHOLESALER'], { each: true }) buyerTargetRoles?: string[];
   @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayUnique() @ArrayMaxSize(20) @Matches(/^[A-Z][A-Z0-9_]{0,31}$/, { each: true }) eligibleUnitCodes?: string[];
 }
 export class BoostConfigDto {
@@ -53,11 +59,14 @@ export class TicketStatusDto {
 }
 
 export class WalletCheckoutDto {
-  @IsIn(['WALLET_TOPUP', 'SETTLE_UNBILLED_FEES', 'DAILY_BOOST', 'WEEKLY_BOOST'])
+  @IsIn(['WALLET_TOPUP', 'PAY_SINGLE_ORDER_FEE', 'SETTLE_UNBILLED_FEES', 'SETTLE_WEEKLY_FEES', 'DAILY_BOOST', 'WEEKLY_BOOST'])
   purpose!: string;
   @Matches(/^\d{1,15}$/) baseAmountTzs!: string;
   @IsIn(['MPESA', 'MIXX', 'AIRTEL', 'HALOPESA']) mnoNetwork!: string;
   @Matches(/^\+255[67]\d{8}$/) payerPhoneE164!: string;
+  @IsOptional() @IsUUID() orderId?: string;
+  @IsOptional() @IsIn(['SELLER', 'BUYER']) partySide?: string;
+  @IsOptional() @Matches(/^\d{4}-W\d{2}$/) billingWeekKey?: string;
 }
 
 export class EvpayWebhookDto {
