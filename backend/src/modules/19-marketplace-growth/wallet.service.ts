@@ -1,12 +1,7 @@
-import {
-  BadGatewayException,
-  BadRequestException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma.service';
+import { EvpayClient } from './evpay.client';
 import { BOOST_CONFIG_ID, FEE_CONFIG_ID } from './service-fee';
 import { EvpayWebhookDto, WalletCheckoutDto } from './growth.dto';
 import {
@@ -14,6 +9,8 @@ import {
   grossUpAmount,
   isBoostPurpose,
   isFeeSettlementPurpose,
+  toEvpayOperator,
+  toTerminalWalletStatus,
 } from './wallet-billing';
 
 function metadataRecord(value: Prisma.JsonValue): Record<string, unknown> {
@@ -32,7 +29,7 @@ export class MerchantWalletService {
 
   constructor(
     private readonly db: PrismaService,
-    private readonly config: ConfigService,
+    private readonly evpay: EvpayClient,
   ) {}
 
   async summary(businessProfileId: string, page = 1, limit = 20) {
@@ -273,7 +270,7 @@ export class MerchantWalletService {
     });
 
     try {
-      const provider = await this.dispatchStkPush(walletTx, dto);
+      const provider = await this.dispatchPayment(walletTx, dto);
       return { transaction: walletTx, provider };
     } catch (error) {
       await this.db.merchantWalletTransaction.update({
@@ -287,58 +284,93 @@ export class MerchantWalletService {
     }
   }
 
-  private async dispatchStkPush(
-    walletTx: { txRef: string; totalChargedTzs: bigint },
+  private async dispatchPayment(
+    walletTx: {
+      id: string;
+      txRef: string;
+      totalChargedTzs: bigint;
+      metadata: Prisma.JsonValue;
+    },
     dto: WalletCheckoutDto,
   ) {
-    const baseUrl = this.config.get<string>('EVPAY_BASE_URL');
-    const apiKey = this.config.get<string>('EVPAY_API_KEY');
-    const isProduction = this.config.get<string>('NODE_ENV') === 'production';
-
-    if (!baseUrl || !apiKey || !isProduction) {
+    if (!this.evpay.isConfigured) {
       this.logger.warn(
-        `Evpay STK Push for ${walletTx.txRef} is simulated because live credentials are not active.`,
+        `EvPay payment for ${walletTx.txRef} is simulated because live credentials are not configured.`,
       );
       return {
         mode: 'SIMULATED',
         status: 'PENDING',
-        instruction: `Tuma TZS ${walletTx.totalChargedTzs.toString()} kutoka ${dto.payerPhoneE164} kwa Evpay sandbox. Malipo yatathibitishwa na webhook.`,
+        instruction: `Tuma TZS ${walletTx.totalChargedTzs.toString()} kutoka ${dto.payerPhoneE164} kwa EvPay. Malipo yatathibitishwa na webhook.`,
       };
     }
 
-    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/stk-push`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Api-Key': apiKey,
-      },
-      body: JSON.stringify({
-        reference: walletTx.txRef,
-        amountTzs: walletTx.totalChargedTzs.toString(),
-        mnoNetwork: dto.mnoNetwork,
-        payerPhoneE164: dto.payerPhoneE164,
-        callbackUrl: '/api/v1/webhooks/evpay',
-      }),
+    const provider = await this.evpay.createMobileMoneyPayment({
+      operator: toEvpayOperator(dto.mnoNetwork),
+      amountTzs: walletTx.totalChargedTzs,
+      product: `SokoKuu ${dto.purpose}`.slice(0, 128),
+      payerAccountId: dto.payerPhoneE164.replace(/^\+/, ''),
+      requestId: walletTx.txRef,
+      idempotencyKey: walletTx.txRef,
+      narrative: `SokoKuu ${dto.purpose} ${walletTx.txRef}`.slice(0, 256),
     });
-    const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
-    if (!response.ok) {
-      throw new BadGatewayException(
-        `Evpay STK Push failed: ${typeof payload.message === 'string' ? payload.message : response.statusText}`,
-      );
+
+    if (provider.transactionId) {
+      try {
+        await this.db.merchantWalletTransaction.update({
+          where: { id: walletTx.id },
+          data: {
+            externalProviderRef: provider.transactionId,
+            metadata: {
+              ...metadataRecord(walletTx.metadata),
+              providerRequestId: provider.requestId ?? walletTx.txRef,
+              providerStatus: provider.status ?? 'PENDING',
+            },
+          },
+        });
+      } catch (error) {
+        // The payment has already been accepted by EvPay. Do not mark the
+        // checkout failed just because the local provider reference could not
+        // be stored; the signed webhook remains the reconciliation path.
+        this.logger.warn(
+          `Could not store EvPay transaction reference for ${walletTx.txRef}: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+        );
+      }
     }
+
     return {
       mode: 'LIVE',
       status: 'PENDING',
-      providerRef: typeof payload.transactionId === 'string' ? payload.transactionId : null,
+      providerRef: provider.transactionId ?? null,
+      providerStatus: provider.status ?? 'PENDING',
     };
   }
 
-  async handleWebhook(dto: EvpayWebhookDto) {
-    const references: Prisma.MerchantWalletTransactionWhereInput[] = [];
-    if (dto.txRef) references.push({ txRef: dto.txRef });
-    if (dto.externalProviderRef) {
-      references.push({ externalProviderRef: dto.externalProviderRef });
+  async handleWebhook(dto: EvpayWebhookDto, deliveryId?: string) {
+    const providerStatus = stringField(dto.data.status)?.toUpperCase() ?? '';
+    const terminalStatus = toTerminalWalletStatus(providerStatus);
+    if (!terminalStatus) {
+      // PENDING, PROCESSING, and ON-HOLD are not failures. Acknowledge the
+      // event so EvPay does not retry it; the terminal event follows.
+      return {
+        received: true,
+        ignored: true,
+        reason: 'NON_TERMINAL',
+        providerStatus,
+      };
     }
+
+    const txRef =
+      stringField(dto.data.orderReference) ??
+      stringField(dto.data.reference) ??
+      stringField(dto.data.requestId) ??
+      stringField(dto.data.customReference);
+    const externalProviderRef =
+      stringField(dto.data.id) ?? stringField(dto.data.transactionId);
+    const references: Prisma.MerchantWalletTransactionWhereInput[] = [];
+    if (txRef) references.push({ txRef });
+    if (externalProviderRef) references.push({ externalProviderRef });
     if (!references.length) {
       return { received: true, ignored: true, reason: 'MISSING_REFERENCE' };
     }
@@ -349,8 +381,18 @@ export class MerchantWalletService {
         return { received: true, ignored: true, reason: 'UNKNOWN_TRANSACTION' };
       }
 
-      const completing = dto.status === 'COMPLETED';
-      if (walletTx.status === 'COMPLETED' || walletTx.status === dto.status) {
+      const existingMetadata = metadataRecord(walletTx.metadata);
+      if (deliveryId && stringField(existingMetadata.lastEvpayDeliveryId) === deliveryId) {
+        return {
+          received: true,
+          ignored: true,
+          reason: 'ALREADY_PROCESSED',
+          transaction: walletTx,
+        };
+      }
+
+      const completing = terminalStatus === 'COMPLETED';
+      if (walletTx.status === 'COMPLETED' || walletTx.status === terminalStatus) {
         return {
           received: true,
           ignored: true,
@@ -363,15 +405,16 @@ export class MerchantWalletService {
       const updated = await tx.merchantWalletTransaction.update({
         where: { id: walletTx.id },
         data: {
-          status: dto.status,
+          status: terminalStatus,
           completedAt: completing ? now : null,
           externalProviderRef:
-            dto.externalProviderRef ?? walletTx.externalProviderRef ?? null,
+            externalProviderRef ?? walletTx.externalProviderRef ?? null,
           metadata: {
-            ...metadataRecord(walletTx.metadata),
-            ...(dto.providerRef ? { providerRef: dto.providerRef } : {}),
-            ...(dto.eventId ? { eventId: dto.eventId } : {}),
-            providerStatus: dto.status,
+            ...existingMetadata,
+            ...(deliveryId ? { lastEvpayDeliveryId: deliveryId } : {}),
+            ...(externalProviderRef ? { providerRef: externalProviderRef } : {}),
+            evpayEvent: dto.event,
+            providerStatus,
           },
         },
       });
@@ -480,12 +523,15 @@ export class MerchantWalletService {
         sellerBusinessId: walletTx.businessProfileId,
         eventType,
         amountTzs: walletTx.baseAmountTzs,
-        newState: dto.status,
+        newState: terminalStatus,
         details: {
           txRef: walletTx.txRef,
           purpose: walletTx.purpose,
           mnoNetwork: walletTx.mnoNetwork,
-          externalProviderRef: dto.externalProviderRef ?? walletTx.externalProviderRef,
+          externalProviderRef: externalProviderRef ?? walletTx.externalProviderRef,
+          evpayEvent: dto.event,
+          evpayDeliveryId: deliveryId ?? null,
+          providerStatus,
           settledEntriesCount,
           sponsorshipId,
           ...(planId ? { planId } : {}),
@@ -496,7 +542,7 @@ export class MerchantWalletService {
       return {
         received: true,
         ignored: false,
-        status: dto.status,
+        status: terminalStatus,
         transaction: updated,
         settledEntriesCount,
         sponsorshipId,

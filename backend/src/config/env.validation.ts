@@ -39,9 +39,26 @@ export const envSchema = z.object({
   NEXTSMS_PASSWORD: z.string().optional(),
   NEXTSMS_API_TOKEN: z.string().optional(),
   NEXTSMS_SENDER_ID: z.string().min(2).max(11).default('SOKOKUU'),
-  EVPAY_BASE_URL: z.string().url().optional(),
-  EVPAY_API_KEY: z.string().min(8).optional(),
+  EVPAY_BASE_URL: z.string().url().default('https://api-uat.evpay.co.tz'),
+  EVPAY_CLIENT_ID: z.string().min(8).optional(),
+  EVPAY_CLIENT_SECRET: z.string().min(8).optional(),
+  EVPAY_SIGNING_KEY: z.string().min(8).optional(),
   EVPAY_WEBHOOK_SECRET: z.string().min(16).optional(),
+  EVPAY_CALLBACK_URL: z
+    .string()
+    .url()
+    .default('https://sokokuu.enkaibusiness.com/api/v1/webhooks/evpay'),
+  // The EvPay sandbox (api-uat.evpay.co.tz) is fronted by Cloudflare, which
+  // rejects IPv6 with HTTP 403 while IPv4 works. Default to forcing IPv4;
+  // set to false in production once IPv6 connectivity is confirmed.
+  EVPAY_FORCE_IPV4: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value === undefined || value.trim() === ''
+        ? true
+        : !['false', '0', 'no', 'off'].includes(value.trim().toLowerCase()),
+    ),
   SECURITY_ADMIN_ALERT_PHONE: z
     .string()
     .regex(/^\+255[67][0-9]{8}$/)

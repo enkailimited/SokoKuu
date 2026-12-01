@@ -4,19 +4,21 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'crypto';
 import { PrismaService } from '@database/prisma.service';
 import { EvpayWebhookGuard } from '@common/security/evpay-webhook.guard';
+import { EvpayClient } from '@modules/19-marketplace-growth/evpay.client';
 import { MerchantWalletService } from '@modules/19-marketplace-growth/wallet.service';
 import { grossUpAmount } from '@modules/19-marketplace-growth/wallet-billing';
 
 const BUSINESS_ID = '00000000-0000-4000-8000-0000000000dd';
 const PLAN_ID = '00000000-0000-4000-8000-000000000003';
 const WEBHOOK_SECRET = 'evpay_webhook_shared_secret_1234';
-const API_KEY = 'evpay_sandbox_api_key_1234';
+const CLIENT_ID = 'evpay_sandbox_client_id_1234';
+const CLIENT_SECRET = 'evpay_sandbox_client_secret_1234';
+const SIGNING_KEY = 'evpay_sandbox_signing_key_1234';
 
 function configService(overrides: Record<string, string> = {}) {
   const values: Record<string, string> = {
     NODE_ENV: 'test',
     EVPAY_BASE_URL: 'https://sandbox.evpay.test',
-    EVPAY_API_KEY: API_KEY,
     EVPAY_WEBHOOK_SECRET: WEBHOOK_SECRET,
     ...overrides,
   };
@@ -94,8 +96,9 @@ describe('Merchant wallet: Evpay checkout', () => {
       runInTransaction: jest.fn(async (_level: string, cb: (t: any) => any) => cb(tx)),
       merchantWalletTransaction: { update: jest.fn(async () => ({})) },
     } as unknown as PrismaService;
+    const config = configService(configOverrides);
     return {
-      service: new MerchantWalletService(db, configService(configOverrides)),
+      service: new MerchantWalletService(db, new EvpayClient(config)),
       create,
       planFindUnique,
       sponsorshipCreate,
@@ -234,16 +237,23 @@ describe('Merchant wallet: idempotent Evpay webhook settlement', () => {
     const db = {
       runInTransaction: jest.fn(async (_level: string, cb: (t: any) => any) => cb(tx)),
     } as unknown as PrismaService;
+    const config = configService();
     return {
-      service: new MerchantWalletService(db, configService()),
+      service: new MerchantWalletService(db, new EvpayClient(config)),
       walletTx, findFirst, update, businessUpdate, feeUpdate, walletTxCreate, sponsorshipUpdate, audit,
     };
   }
 
   const completed = {
-    txRef: 'EVP-20261202-ABCDEF',
-    externalProviderRef: 'EVP-PROVIDER-001',
-    status: 'COMPLETED',
+    event: 'payment.succeeded',
+    timestamp: Math.floor(Date.now() / 1000),
+    data: {
+      id: 'EVP-PROVIDER-001',
+      orderReference: 'EVP-20261202-ABCDEF',
+      status: 'SUCCESS',
+      amount: 5103,
+      currency: 'TZS',
+    },
   };
 
   it('credits a top-up exactly once and ignores a repeated COMPLETED callback', async () => {
@@ -298,7 +308,15 @@ describe('Merchant wallet: idempotent Evpay webhook settlement', () => {
       purpose: 'DAILY_BOOST',
       metadata: { sponsorshipId: 'sponsorship-1' },
     });
-    await failedBoost.service.handleWebhook({ txRef: completed.txRef, status: 'FAILED' });
+    await failedBoost.service.handleWebhook({
+      event: 'payment.failed',
+      timestamp: Math.floor(Date.now() / 1000),
+      data: {
+        id: 'EVP-PROVIDER-FAILED',
+        orderReference: completed.data.orderReference,
+        status: 'FAILED',
+      },
+    });
     expect(failedBoost.sponsorshipUpdate).not.toHaveBeenCalled();
     expect(failedBoost.audit).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ eventType: 'EVPAY_PAYMENT_FAILED' }),
@@ -327,17 +345,37 @@ describe('Merchant wallet: idempotent Evpay webhook settlement', () => {
 });
 
 describe('Evpay webhook HMAC guard', () => {
-  function context(body: Record<string, unknown>, apiKey: string, signature: string) {
-    const rawBody = Buffer.from(JSON.stringify(body));
+  const body = {
+    event: 'payment.succeeded',
+    timestamp: Math.floor(Date.now() / 1000),
+    data: {
+      id: 'EVP-PROVIDER-001',
+      orderReference: 'EVP-20261202-ABCDEF',
+      status: 'SUCCESS',
+    },
+  };
+
+  function signatureFor(timestamp: number, rawBody: Buffer, secret = WEBHOOK_SECRET): string {
+    return createHmac('sha256', secret)
+      .update(`${timestamp}.`)
+      .update(rawBody)
+      .digest('hex');
+  }
+
+  function context(
+    payload: Record<string, unknown>,
+    timestamp: number,
+    signature?: string,
+  ) {
+    const rawBody = Buffer.from(JSON.stringify(payload));
     return {
       switchToHttp: () => ({
         getRequest: () => ({
           headers: {
-            'x-evpay-api-key': apiKey,
-            'x-evpay-signature': `sha256=${signature}`,
+            ...(signature ? { 'x-evpay-signature': `t=${timestamp},v1=${signature}` } : {}),
           },
           rawBody,
-          body,
+          body: payload,
         }),
       }),
     } as never;
@@ -345,14 +383,139 @@ describe('Evpay webhook HMAC guard', () => {
 
   it('accepts a correctly signed webhook and rejects tampering', () => {
     const guard = new EvpayWebhookGuard(configService());
-    const body = { txRef: 'EVP-TEST', status: 'COMPLETED' };
-    const signature = createHmac('sha256', WEBHOOK_SECRET)
-      .update(Buffer.from(JSON.stringify(body)))
-      .digest('hex');
-    expect(guard.canActivate(context(body, API_KEY, signature))).toBe(true);
-    expect(() => guard.canActivate(context(body, API_KEY, '0'.repeat(64))))
+    const rawBody = Buffer.from(JSON.stringify(body));
+    const timestamp = body.timestamp;
+    const signature = signatureFor(timestamp, rawBody);
+
+    expect(guard.canActivate(context(body, timestamp, signature))).toBe(true);
+    expect(() => guard.canActivate(context(body, timestamp, '0'.repeat(64))))
       .toThrow(UnauthorizedException);
-    expect(() => guard.canActivate(context(body, 'wrong-key', signature)))
+    expect(() => guard.canActivate(context(body, timestamp, signatureFor(timestamp, rawBody, 'wrong-secret'))))
       .toThrow(UnauthorizedException);
+    expect(() => guard.canActivate(context(body, timestamp)))
+      .toThrow(UnauthorizedException);
+  });
+
+  it('rejects a timestamp outside the five-minute replay window', () => {
+    const guard = new EvpayWebhookGuard(configService());
+    const staleTimestamp = body.timestamp - 301;
+    const staleBody = { ...body, timestamp: staleTimestamp };
+    const rawBody = Buffer.from(JSON.stringify(staleBody));
+    const signature = signatureFor(staleTimestamp, rawBody);
+    expect(() => guard.canActivate(context(staleBody, staleTimestamp, signature)))
+      .toThrow(UnauthorizedException);
+  });
+});
+
+describe('Evpay API client', () => {
+  function liveConfig(): ConfigService {
+    return configService({
+      EVPAY_CLIENT_ID: CLIENT_ID,
+      EVPAY_CLIENT_SECRET: CLIENT_SECRET,
+      EVPAY_SIGNING_KEY: SIGNING_KEY,
+    });
+  }
+
+  it('exchanges client credentials and signs the USSD payment request', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        success: true,
+        code: 200,
+        message: 'Authenticated',
+        data: { accessToken: 'jwt-token-1', expiresIn: 36000, tokenType: 'Bearer' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        success: true,
+        code: 202,
+        message: 'Push request sent. Awaiting customer confirmation.',
+        data: {
+          requestId: 'EVP-20261202-ABCDEF',
+          transactionId: 'E110526AC14K7X2M9',
+          amount: 5103,
+          currency: 'TZS',
+          status: 'PENDING',
+        },
+      }), { status: 202, headers: { 'Content-Type': 'application/json' } }));
+
+    try {
+      const client = new EvpayClient(liveConfig());
+      const result = await client.createMobileMoneyPayment({
+        operator: 'Mpesa',
+        amountTzs: 5103n,
+        product: 'SokoKuu WALLET_TOPUP',
+        payerAccountId: '255712345678',
+        requestId: 'EVP-20261202-ABCDEF',
+        idempotencyKey: 'EVP-20261202-ABCDEF',
+        narrative: 'SokoKuu WALLET_TOPUP EVP-20261202-ABCDEF',
+      });
+
+      expect(result.transactionId).toBe('E110526AC14K7X2M9');
+      expect(result.status).toBe('PENDING');
+
+      const authCall = fetchMock.mock.calls[0];
+      expect(authCall[0]).toBe('https://sandbox.evpay.test/api/auth/v1');
+      expect(JSON.parse(String((authCall[1] as RequestInit).body))).toEqual({
+        clientId: CLIENT_ID,
+        clientSecret: CLIENT_SECRET,
+      });
+
+      const paymentCall = fetchMock.mock.calls[1];
+      expect(paymentCall[0]).toBe('https://sandbox.evpay.test/api/v1/payment/ussd');
+      const init = paymentCall[1] as RequestInit;
+      const headers = init.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer jwt-token-1');
+      expect(headers['Content-Type']).toBe('application/json');
+      expect(headers['Idempotency-Key']).toBe('EVP-20261202-ABCDEF');
+      expect(headers['X-Timestamp']).toMatch(/^\d{13}$/);
+      const expectedSignature = createHmac('sha256', SIGNING_KEY)
+        .update(`${headers['X-Timestamp']}.`)
+        .update(String(init.body))
+        .digest('hex');
+      expect(headers['X-Signature']).toBe(expectedSignature);
+      expect(JSON.parse(String(init.body))).toEqual(expect.objectContaining({
+        fsOperator: 'Mpesa',
+        amount: 5103,
+        product: 'SokoKuu WALLET_TOPUP',
+        callbackUrl: 'https://sokokuu.enkaibusiness.com/api/v1/webhooks/evpay',
+        currency: 'TZS',
+        payerAccountId: '255712345678',
+        requestId: 'EVP-20261202-ABCDEF',
+      }));
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('reuses the cached access token for a second payment', async () => {
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        success: true,
+        data: { accessToken: 'jwt-token-1', expiresIn: 36000 },
+      }), { status: 200 }))
+      .mockImplementation(async () => new Response(JSON.stringify({
+        success: true,
+        data: { transactionId: 'E110526AC14K7X2M9', status: 'PENDING' },
+      }), { status: 202 }));
+
+    try {
+      const client = new EvpayClient(liveConfig());
+      const input = {
+        operator: 'Mpesa' as const,
+        amountTzs: 1000n,
+        product: 'SokoKuu WALLET_TOPUP',
+        payerAccountId: '255712345678',
+        requestId: 'EVP-20261202-ABCDEF',
+      };
+      await client.createMobileMoneyPayment(input);
+      await client.createMobileMoneyPayment(input);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(String(fetchMock.mock.calls[0][0])).toContain('/api/auth/v1');
+      expect(String(fetchMock.mock.calls[1][0])).toContain('/api/v1/payment/ussd');
+      expect(String(fetchMock.mock.calls[2][0])).toContain('/api/v1/payment/ussd');
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });

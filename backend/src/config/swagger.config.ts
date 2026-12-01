@@ -33,8 +33,9 @@ export function buildSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
       {
         type: 'apiKey',
         in: 'header',
-        name: 'X-Evpay-Signature',
-        description: 'HMAC-SHA256 signature of the raw Evpay webhook body',
+        name: 'X-EvPay-Signature',
+        description:
+          'EvPay webhook signature header: t=<unix-seconds>,v1=<HMAC-SHA256(secret, "{t}.{rawBody}")>',
       },
       EVPAY_WEBHOOK_SECURITY_NAME,
     )
@@ -52,7 +53,7 @@ export function buildSwaggerConfig(): Omit<OpenAPIObject, 'paths'> {
     .addTag('CoD Verification', 'Single-use SKQR tokens and isolated Dual-PIN doorstep closure')
     .addTag('Dispatch', 'Driver fleet queue, PIN allocation, and delivery tracking')
     .addTag('Notifications', 'STOMP/Socket.IO real-time alerts, VAPID Web Push, outbound NextSMS')
-    .addTag('Webhooks', 'Inbound NextSMS compact SMS and Evpay MNO payment webhook receivers')
+    .addTag('Webhooks', 'Inbound NextSMS compact SMS and EvPay mobile-money webhook receivers')
     .addTag('Audit & Compliance', 'Dispatch audit traces, deconstruction logs, 3-strike fraud')
     .addTag('Platform Administration', 'Super Admin Merchant Directory (Wafanyabiashara & Mipangilio), Leads CRM, and Architecture Vault')
     .build();

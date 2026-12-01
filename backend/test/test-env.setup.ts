@@ -13,7 +13,9 @@ process.env.JWT_REFRESH_SECRET =
 process.env.NEXTSMS_WEBHOOK_SHARED_TOKEN =
   process.env.NEXTSMS_WEBHOOK_SHARED_TOKEN || 'nextsms_gateway_secret_token_1234';
 process.env.EVPAY_BASE_URL = process.env.EVPAY_BASE_URL || 'https://sandbox.evpay.test';
-process.env.EVPAY_API_KEY = process.env.EVPAY_API_KEY || 'evpay_sandbox_api_key_1234';
+process.env.EVPAY_CALLBACK_URL =
+  process.env.EVPAY_CALLBACK_URL ||
+  'https://sokokuu.enkaibusiness.com/api/v1/webhooks/evpay';
 process.env.EVPAY_WEBHOOK_SECRET =
   process.env.EVPAY_WEBHOOK_SECRET || 'evpay_webhook_shared_secret_1234';
 process.env.VAPID_PUBLIC_KEY =

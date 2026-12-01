@@ -6,6 +6,7 @@ import { DriverQueueService } from '@modules/12-dispatch/driver-queue.service';
 import { MerchantFleetService } from '@modules/12-dispatch/merchant-fleet.service';
 import { DeliveryZonesService } from '@modules/16-platform-admin/delivery-zones.service';
 import { resolveDeliveryZone } from '@modules/16-platform-admin/zone-resolution';
+import { EvpayClient } from '@modules/19-marketplace-growth/evpay.client';
 import { accrueServiceFee, FEE_CONFIG_ID, isoWeekKey } from '@modules/19-marketplace-growth/service-fee';
 import { MerchantWalletService } from '@modules/19-marketplace-growth/wallet.service';
 
@@ -160,10 +161,24 @@ describe('Evpay instant and weekly fee settlement', () => {
     const db = {
       runInTransaction: jest.fn(async (_level: string, cb: (t: any) => any) => cb(tx)),
     } as unknown as PrismaService;
-    return { service: new MerchantWalletService(db, new ConfigService()), feeUpdate };
+    const config = new ConfigService();
+    return {
+      service: new MerchantWalletService(db, new EvpayClient(config)),
+      feeUpdate,
+    };
   }
 
-  const callback = { txRef: 'EVP-FEE-001', status: 'COMPLETED' };
+  const callback = {
+    event: 'payment.succeeded',
+    timestamp: Math.floor(Date.now() / 1000),
+    data: {
+      id: 'EVP-PROVIDER-001',
+      orderReference: 'EVP-FEE-001',
+      status: 'SUCCESS',
+      amount: 71,
+      currency: 'TZS',
+    },
+  };
 
   it('marks a single order fee PAID via EVPAY_INSTANT', async () => {
     const { service, feeUpdate } = webhookService('PAY_SINGLE_ORDER_FEE', {

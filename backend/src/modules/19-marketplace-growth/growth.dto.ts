@@ -1,4 +1,4 @@
-import { Allow, ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsISO8601, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 export class FeeConfigDto {
   @IsOptional() @IsBoolean() isEnabled?: boolean;
@@ -82,29 +82,12 @@ export class WalletCheckoutDto {
 }
 
 export class EvpayWebhookDto {
-  @IsOptional() @IsString() @MaxLength(80) txRef?: string;
-  @IsOptional() @IsString() @MaxLength(128) externalProviderRef?: string;
-  @IsIn(['COMPLETED', 'FAILED']) status!: string;
-  @IsOptional() @Matches(/^\d{1,15}$/) amountTzs?: string;
-  @IsOptional() @IsString() @MaxLength(128) providerRef?: string;
-  @IsOptional() @IsString() @MaxLength(128) eventId?: string;
-  @IsOptional() @IsString() @MaxLength(64) mnoNetwork?: string;
-  @IsOptional() @Matches(/^\+255[67]\d{8}$/) payerPhoneE164?: string;
-  // Evpay providers send varying envelope fields; permit the common ones so
-  // the global whitelist does not reject a valid signed callback.
-  @IsOptional() @Allow() resultCode?: string;
-  @IsOptional() @Allow() resultDesc?: string;
-  @IsOptional() @Allow() transactionId?: string;
-  @IsOptional() @Allow() merchantRequestId?: string;
-  @IsOptional() @Allow() checkoutRequestId?: string;
-  @IsOptional() @Allow() thirdPartyReference?: string;
-  @IsOptional() @Allow() conversationId?: string;
-  @IsOptional() @Allow() originatorConversationId?: string;
-  @IsOptional() @Allow() amount?: string;
-  @IsOptional() @Allow() currency?: string;
-  @IsOptional() @Allow() msisdn?: string;
-  @IsOptional() @Allow() provider?: string;
-  @IsOptional() @Allow() transactTime?: string;
+  @IsString() @MaxLength(64) event!: string;
+  @IsInt() @Min(0) timestamp!: number;
+  // The documented data object is intentionally open: EvPay adds
+  // channel-specific fields over time. The service reads the stable
+  // identifiers and status from it.
+  @IsObject() data!: Record<string, unknown>;
 }
 
 export class AdminWalletCreditDto {

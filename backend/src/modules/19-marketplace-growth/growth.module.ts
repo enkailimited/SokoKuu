@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { EvpayWebhookGuard } from '@common/security/evpay-webhook.guard';
 import { NotificationsModule } from '@modules/13-notifications/notifications.module';
+import { EvpayClient } from './evpay.client';
 import {
   AdminFinanceController,
   AdminMonetizationController,
@@ -27,6 +28,7 @@ import { MerchantWalletService } from './wallet.service';
   providers: [
     PlatformFinanceService,
     MonetizationService,
+    EvpayClient,
     MerchantWalletService,
     SupportReviewsService,
     EvpayWebhookGuard,

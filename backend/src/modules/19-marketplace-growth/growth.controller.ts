@@ -4,6 +4,7 @@ import {
   Controller,
   DefaultValuePipe,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -126,8 +127,14 @@ export class EvpayWebhookController {
   @UseGuards(EvpayWebhookGuard)
   @Post('evpay')
   @HttpCode(HttpStatus.OK)
-  handle(@Body() dto: EvpayWebhookDto) {
-    return this.service.handleWebhook(dto);
+  async handle(
+    @Body() dto: EvpayWebhookDto,
+    @Headers('x-evpay-delivery') deliveryId?: string,
+  ) {
+    await this.service.handleWebhook(dto, deliveryId);
+    // EvPay treats anything other than this exact acknowledgement as a failed
+    // delivery and retries it.
+    return { status: 'OK' };
   }
 }
 

@@ -13,6 +13,46 @@ export const WALLET_PURPOSES = [
 
 export type WalletPurpose = (typeof WALLET_PURPOSES)[number];
 export type MnoNetwork = (typeof MNO_NETWORKS)[number];
+export type EvpayOperator = 'TigoPesa' | 'AirtelMoney' | 'HaloPesa' | 'Mpesa';
+export type EvpayTerminalStatus = 'COMPLETED' | 'FAILED';
+
+/**
+ * SokoKuu stores the network in its own short code; EvPay expects the
+ * documented mobile-money operator names on the wire.
+ */
+export function toEvpayOperator(network: string): EvpayOperator {
+  switch (network.toUpperCase()) {
+    case 'MPESA':
+      return 'Mpesa';
+    case 'MIXX':
+      return 'TigoPesa';
+    case 'AIRTEL':
+      return 'AirtelMoney';
+    case 'HALOPESA':
+      return 'HaloPesa';
+    default:
+      throw new BadRequestException(`Unsupported mobile-money network: ${network}`);
+  }
+}
+
+/**
+ * Maps the EvPay webhook status to SokoKuu's terminal wallet status.
+ * Non-terminal statuses return null so callbacks such as PENDING,
+ * PROCESSING, and ON-HOLD never mark a payment as failed.
+ */
+export function toTerminalWalletStatus(status: string): EvpayTerminalStatus | null {
+  switch (status.toUpperCase()) {
+    case 'SUCCESS':
+    case 'SETTLED':
+      return 'COMPLETED';
+    case 'FAILED':
+    case 'REFUNDED':
+    case 'REVERSED':
+      return 'FAILED';
+    default:
+      return null;
+  }
+}
 
 /**
  * Exact integer equivalent of Math.ceil(baseAmountTzs / (1 - gatewayFeeBps / 10000)).

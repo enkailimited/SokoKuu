@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { json, Request } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
+import { configureOutboundIpFamily } from '@config/outbound-network';
 import { setupSwagger } from '@config/swagger.config';
 import { AppModule } from './app.module';
 
@@ -41,7 +42,10 @@ export function configureApp(app: INestApplication): void {
       'Authorization',
       'X-NextSMS-Gateway-Token',
       'X-Evpay-Api-Key',
-      'X-Evpay-Signature',
+      'X-EvPay-Signature',
+      'X-EvPay-Delivery',
+      'X-EvPay-Event',
+      'X-Timestamp',
       'X-Idempotency-Key',
       'X-Merchant-Profile-Id',
     ],
@@ -72,6 +76,9 @@ async function bootstrap(): Promise<void> {
   configureApp(app);
 
   const configService = app.get(ConfigService);
+  // Must run before the first outbound EvPay request so the shared DNS /
+  // socket defaults are already in effect.
+  configureOutboundIpFamily(configService.get<boolean>('EVPAY_FORCE_IPV4') ?? true);
   const port = configService.get<number>('PORT') ?? 8080;
   await app.listen(port);
 }
