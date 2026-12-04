@@ -265,11 +265,18 @@ body,
    plate. These subtrees opt out of forced darkening (color-scheme: light);
    the halo uses box-shadow so no layout shifts on the normal light UI. */
 .sk-logo-wrap,
-.sk-brand-light {
+.sk-brand-light,
+.sk-brand-mark {
   color-scheme: light;
+  forced-color-adjust: none;
+  -webkit-forced-color-adjust: none;
 }
 
+.sk-brand-plate { display: none; }
+
 @media (prefers-color-scheme: dark) {
+  .sk-brand-plate { display: block; }
+
   .sk-logo-wrap svg,
   [aria-label="SokoKuu App Icon"] {
     background-color: #ffffff;
@@ -280,6 +287,18 @@ body,
   .sk-brand-light {
     background-color: #ffffff;
     color: #0f172a;
+  }
+}
+
+/* Windows High Contrast / browser forced-colour modes do not always report
+   prefers-color-scheme: dark, so preserve the same readable white plate. */
+@media (forced-colors: active) {
+  .sk-brand-plate { display: block; }
+  .sk-logo-wrap svg,
+  [aria-label="SokoKuu App Icon"] {
+    background-color: #ffffff;
+    border-radius: 10px;
+    box-shadow: 0 0 0 5px #ffffff;
   }
 }
 

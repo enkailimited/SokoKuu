@@ -212,7 +212,7 @@ export function SokoKuuAppIcon({
       role="img"
       aria-label="SokoKuu App Icon"
       shapeRendering="geometricPrecision"
-      className={`${sizeClass} select-none overflow-visible`}
+        className={`${sizeClass} sk-brand-mark select-none overflow-visible`}
     >
       <AppIconDefs gradId={gradId} clipId={clipId} animated={animated} />
       <AppIconLayers gradId={gradId} clipId={clipId} animated={animated} />
@@ -302,8 +302,19 @@ export function BrandLogo({
         role="img"
         aria-label="SokoKuu — Nunua • Uza • Jisajili"
         shapeRendering="geometricPrecision"
-        className={`${heightClass} w-auto max-w-[360px] select-none`}
+        className={`${heightClass} sk-brand-mark w-auto max-w-[360px] select-none`}
       >
+        {/* Keep the authentic blue/green mark readable when a device or
+            browser force-applies a dark colour scheme. */}
+        <rect
+          className="sk-brand-plate"
+          x="112"
+          y="552"
+          width="1286"
+          height="432"
+          rx="32"
+          fill="#ffffff"
+        />
         <AppIconDefs gradId={gradId} clipId={clipId} animated={shouldAnimate} />
 
         {/* 1. Authentic SokoKuu App Icon: exact splash stroke -> emerald fill sequence */}
