@@ -18,6 +18,7 @@ import {
 } from '../services/sokoApiClient';
 import { BackendOfflineBanner, EmptyStateCard } from './DatabaseStateBanner';
 import { MerchantMonetizationPanel } from './MerchantMonetizationPanel';
+import { MerchantWalletBillingView } from './MerchantWalletBillingView';
 
 interface DashboardOrderRow {
   orderId: string;
@@ -548,6 +549,16 @@ export function MerchantDashboardView({
         role={profile.role}
         phone={profile.phone}
       />
+
+      {/* Service fee balance and any amount due belong in the Merchant's
+          day-to-day workspace, not only under account settings. */}
+      {(profile.role === 'SUPPLIER' || profile.role === 'WHOLESALER') && (
+        <MerchantWalletBillingView
+          locale={locale}
+          role={profile.role}
+          phone={profile.phone}
+        />
+      )}
 
       {/* WIREFRAME SECTION 3: RECENTLY ORDERS */}
       <section className="space-y-3" aria-labelledby="recent-orders-heading">
