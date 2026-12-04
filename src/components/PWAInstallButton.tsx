@@ -116,8 +116,7 @@ export function PWAInstallButton({ locale = 'sw' }: { locale?: Locale }) {
         type="button"
         onClick={handleClick}
         title={isSw ? 'Sakinisha SokoKuu' : 'Install SokoKuu'}
-        aria-label={isSw ? 'Sakinisha SokoKuu' : 'Install SokoKuu'}
-        className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+        className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span className="sm:hidden">{isSw ? 'Sakinisha' : 'Install'}</span>
