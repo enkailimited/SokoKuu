@@ -4,9 +4,7 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   TZ: z.literal('Africa/Dar_es_Salaam', {
-    errorMap: () => ({
-      message: 'TZ must be strictly set to Africa/Dar_es_Salaam',
-    }),
+    error: 'TZ must be strictly set to Africa/Dar_es_Salaam',
   }),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z
