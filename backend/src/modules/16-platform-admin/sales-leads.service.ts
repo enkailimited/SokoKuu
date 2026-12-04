@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -97,6 +98,9 @@ export class SalesLeadsService {
    * the team sees them in the standard Sales Leads dashboard.
    */
   async capturePublicProspectLead(dto: PublicLeadDto) {
+    if (!dto.privacyAccepted || !dto.termsAccepted) {
+      throw new BadRequestException('Privacy Policy and Terms of Service acceptance is required.');
+    }
     const leadInboxAgent = await this.prismaService.user.findFirst({
       where: { role: UserRole.SUPER_ADMIN },
       select: { id: true },
@@ -123,6 +127,8 @@ export class SalesLeadsService {
     // platform inbox for public registrations). Never accept an agent ID from
     // the request body, which would let a caller impersonate another agent.
     const capturedBy = agentUserId;
+    const publicConsent = 'legalPolicyVersion' in dto ? new Date() : null;
+    const legalPolicyVersion = 'legalPolicyVersion' in dto ? dto.legalPolicyVersion : null;
 
     return this.prismaService.runInTransaction('ReadCommitted', async (tx) => {
       try {
@@ -143,6 +149,9 @@ export class SalesLeadsService {
             destination_latitude,
             destination_longitude,
             route_pin_points,
+            privacy_consent_at,
+            terms_accepted_at,
+            legal_policy_version,
             business_tier,
             latitude,
             longitude,
@@ -168,6 +177,9 @@ export class SalesLeadsService {
             ${dto.destinationLatitude ?? dto.latitude}::double precision,
             ${dto.destinationLongitude ?? dto.longitude}::double precision,
             ${JSON.stringify(normalizeRoutePinPoints(dto.routePinPoints))}::jsonb,
+            ${publicConsent},
+            ${publicConsent},
+            ${legalPolicyVersion},
             ${dto.businessTier}::business_tier,
             ${dto.latitude}::double precision,
             ${dto.longitude}::double precision,

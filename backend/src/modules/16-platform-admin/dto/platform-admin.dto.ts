@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -212,6 +213,20 @@ export class CreateLeadDto extends AutoGpsCaptureDto {
  * attribute their lead to an arbitrary field agent.
  */
 export class PublicLeadDto extends AutoGpsCaptureDto {
+  @ApiProperty({ example: true, description: 'Applicant accepted the SokoKuu Privacy Policy' })
+  @IsBoolean()
+  @Equals(true, { message: 'Privacy Policy acceptance is required.' })
+  privacyAccepted!: boolean;
+
+  @ApiProperty({ example: true, description: 'Applicant accepted the SokoKuu Terms of Service' })
+  @IsBoolean()
+  @Equals(true, { message: 'Terms of Service acceptance is required.' })
+  termsAccepted!: boolean;
+
+  @ApiProperty({ example: '2026-12-04' })
+  @IsIn(['2026-12-04'])
+  legalPolicyVersion!: string;
+
   @ApiProperty({ example: 'Duka la Jumla Kariakoo' })
   @IsString()
   @IsNotEmpty()

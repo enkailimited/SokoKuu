@@ -110,6 +110,7 @@ export function AuthPortalView({
   const [location, setLocation] = useState<TanzaniaAddress>(EMPTY_TANZANIA_ADDRESS);
   const [quoteInput, setQuoteInput] = useState<string>('');
   const [businessTier, setBusinessTier] = useState<PublicBusinessTier>('RETAIL_DUKA');
+  const [legalAccepted, setLegalAccepted] = useState(false);
   const [leadGps, setLeadGps] = useState<PublicLeadCoordinates | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsNotice, setGpsNotice] = useState<string | null>(null);
@@ -468,6 +469,10 @@ export function AuthPortalView({
         );
         return;
       }
+      if (!legalAccepted) {
+        setAuthError(isSw ? 'Kubali Sera ya Faragha na Masharti ya Matumizi ili kuendelea.' : 'Accept the Privacy Policy and Terms of Service to continue.');
+        return;
+      }
 
       const coordinates = leadGps ?? ESTIMATED_LEAD_COORDINATES;
       const quoteParts: string[] = [];
@@ -502,6 +507,9 @@ export function AuthPortalView({
             longitude: coordinates.longitude,
             gpsAccuracyMeters: coordinates.accuracyMeters,
             quoteRequest: quoteParts.join('\n').slice(0, 1000),
+            privacyAccepted: true,
+            termsAccepted: true,
+            legalPolicyVersion: '2026-12-04',
           },
           false
         );
@@ -999,6 +1007,21 @@ export function AuthPortalView({
                           : 'e.g. I need wholesale prices for sugar, flour and cooking oil...'}
                         className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:border-emerald-600 focus:outline-none resize-y"
                       />
+                    </label>
+
+                    <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={legalAccepted}
+                        onChange={(event) => setLegalAccepted(event.target.checked)}
+                        className="mt-1 h-4 w-4 accent-emerald-700"
+                      />
+                      <span>
+                        {isSw ? 'Nimeisoma na kukubali ' : 'I have read and accept the '}
+                        <a href="#/privacy" className="font-bold text-emerald-700 underline">{isSw ? 'Sera ya Faragha' : 'Privacy Policy'}</a>
+                        {isSw ? ' na ' : ' and '}
+                        <a href="#/terms" className="font-bold text-emerald-700 underline">{isSw ? 'Masharti ya Matumizi' : 'Terms of Service'}</a>.
+                      </span>
                     </label>
                   </>
                 )}

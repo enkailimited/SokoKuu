@@ -827,6 +827,9 @@ model SokoLead {
   destinationLatitude  Float?                               @map("destination_latitude")
   destinationLongitude Float?                               @map("destination_longitude")
   routePinPoints      Json                                  @default("[]") @map("route_pin_points")
+  privacyConsentAt    DateTime?                             @map("privacy_consent_at") @db.Timestamptz(6)
+  termsAcceptedAt     DateTime?                             @map("terms_accepted_at") @db.Timestamptz(6)
+  legalPolicyVersion  String?                               @map("legal_policy_version") @db.VarChar(32)
   status              LeadStatus                            @default(PROSPECT)
   version             BigInt                                @default(1)
   capturedByAgentId   String                                @map("captured_by_agent_id") @db.Uuid
