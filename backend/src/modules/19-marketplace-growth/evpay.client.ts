@@ -5,6 +5,7 @@ import { EvpayOperator } from './wallet-billing';
 
 const DEFAULT_CALLBACK_URL = 'https://sokokuu.enkaibusiness.com/api/v1/webhooks/evpay';
 const TOKEN_REFRESH_SKEW_MS = 60_000;
+const EVPAY_REQUEST_TIMEOUT_MS = 12_000;
 
 interface EvpayEnvelope<T> {
   success?: boolean;
@@ -143,6 +144,7 @@ export class EvpayClient {
     const response = await fetch(`${this.baseUrl}/api/auth/v1`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(EVPAY_REQUEST_TIMEOUT_MS),
       body: JSON.stringify({
         clientId: this.clientId,
         clientSecret: this.clientSecret,
@@ -183,6 +185,7 @@ export class EvpayClient {
 
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: 'POST',
+        signal: AbortSignal.timeout(EVPAY_REQUEST_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',

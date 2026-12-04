@@ -453,8 +453,9 @@ describe('Evpay API client', () => {
       expect(result.transactionId).toBe('E110526AC14K7X2M9');
       expect(result.status).toBe('PENDING');
 
-      const authCall = fetchMock.mock.calls[0];
-      expect(authCall[0]).toBe('https://sandbox.evpay.test/api/auth/v1');
+       const authCall = fetchMock.mock.calls[0];
+       expect(authCall[0]).toBe('https://sandbox.evpay.test/api/auth/v1');
+       expect((authCall[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
       expect(JSON.parse(String((authCall[1] as RequestInit).body))).toEqual({
         clientId: CLIENT_ID,
         clientSecret: CLIENT_SECRET,
@@ -462,7 +463,8 @@ describe('Evpay API client', () => {
 
       const paymentCall = fetchMock.mock.calls[1];
       expect(paymentCall[0]).toBe('https://sandbox.evpay.test/api/v1/payment/ussd');
-      const init = paymentCall[1] as RequestInit;
+       const init = paymentCall[1] as RequestInit;
+       expect(init.signal).toBeInstanceOf(AbortSignal);
       const headers = init.headers as Record<string, string>;
       expect(headers.Authorization).toBe('Bearer jwt-token-1');
       expect(headers['Content-Type']).toBe('application/json');
