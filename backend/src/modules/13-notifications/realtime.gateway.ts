@@ -20,9 +20,26 @@ interface AuthenticatedSocket extends Socket {
   };
 }
 
+function isAllowedRealtimeOrigin(origin?: string): boolean {
+  if (!origin) return true;
+  const configured =
+    process.env.CORS_ORIGINS ??
+    process.env.CORS_ALLOWED_ORIGINS ??
+    'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,https://sokokuu.tz';
+  return configured.split(',').some((value) => value.trim() === origin);
+}
+
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: (origin, callback) => {
+      // Non-browser Socket.IO clients do not send Origin. They still need a
+      // signed JWT, while browser clients are restricted to the HTTP allowlist.
+      if (isAllowedRealtimeOrigin(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error('Realtime origin is not allowed.'));
+    },
     credentials: true,
   },
   path: '/realtime',
@@ -39,8 +56,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     try {
       const authHeader =
         client.handshake.auth?.token ||
-        client.handshake.headers?.authorization ||
-        client.handshake.query?.token;
+        client.handshake.headers?.authorization;
 
       if (!authHeader) {
         client.disconnect(true);

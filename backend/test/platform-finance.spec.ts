@@ -171,20 +171,43 @@ describe('Platform finance income list', () => {
         merchant: { businessName: 'Duka Magore', smsShortCode: 'DMG02' },
       },
     ];
-    const feeFindMany = jest.fn(async (args: any) => {
-      const status = args?.where?.settlementStatus;
-      return status ? feeRows.filter((row) => row.settlementStatus === status) : feeRows;
-    });
-    const boostFindMany = jest.fn(async (args: any) => {
-      const status = args?.where?.status;
-      return status ? boostRows.filter((row) => row.status === status) : boostRows;
+    const rawRows = [
+      {
+        id: 'boost-active-0001', source: 'BOOST', subType: 'DAILY_BOOST', label: 'Sponsored boost',
+        merchantName: 'Duka Kivule', merchantCode: 'DKV01', amountTzs: '2000', status: 'ACTIVE',
+        occurredAt: new Date('2026-11-30T10:00:00Z'), reference: 'BOOST-AC', orderRef: null, details: null,
+      },
+      {
+        id: 'fee-paid', source: 'SERVICE_FEE', subType: 'SELLER', label: 'Service fee',
+        merchantName: 'Duka Kivule', merchantCode: 'DKV01', amountTzs: '70', status: 'PAID',
+        occurredAt: new Date('2026-11-30T09:00:00Z'), reference: '2026-W49', orderRef: 'ORD-100', details: null,
+      },
+      {
+        id: 'fee-unbilled', source: 'SERVICE_FEE', subType: 'BUYER', label: 'Service fee',
+        merchantName: 'Duka Magore', merchantCode: 'DMG02', amountTzs: '30', status: 'UNBILLED',
+        occurredAt: new Date('2026-11-25T09:00:00Z'), reference: '2026-W49', orderRef: 'ORD-090', details: null,
+      },
+      {
+        id: 'boost-expired-0001', source: 'BOOST', subType: 'WEEKLY_BOOST', label: 'Sponsored boost',
+        merchantName: 'Duka Magore', merchantCode: 'DMG02', amountTzs: '15000', status: 'EXPIRED',
+        occurredAt: new Date('2026-11-24T10:00:00Z'), reference: 'BOOST-EX', orderRef: null, details: null,
+      },
+    ];
+    const queryRaw = jest.fn(async (query: { strings?: readonly string[]; values?: readonly unknown[] }) => {
+      const sql = query.strings?.join('') ?? '';
+      const values = query.values ?? [];
+      const status = values.find((value): value is string => typeof value === 'string');
+      const filtered = rawRows.filter((row) => !status || row.status === status);
+      if (sql.includes('COUNT(*)')) return [{ total: BigInt(filtered.length) }];
+      const numericValues = values.filter((value): value is number => typeof value === 'number');
+      const [offset = 0, limit = filtered.length] = numericValues.slice(-2);
+      return filtered.slice(offset, offset + limit);
     });
     const db = {
-      merchantServiceFeeEntry: { findMany: feeFindMany },
-      merchantSponsorship: { findMany: boostFindMany },
+      $queryRaw: queryRaw,
     } as unknown as ConstructorParameters<typeof PlatformFinanceService>[0];
 
-    return { service: new PlatformFinanceService(db), feeFindMany, boostFindMany };
+    return { service: new PlatformFinanceService(db), queryRaw };
   }
 
   it('merges service fees and verified boosts in date order', async () => {
@@ -205,7 +228,7 @@ describe('Platform finance income list', () => {
   });
 
   it('filters by source and status and paginates without affecting other sources', async () => {
-    const { service, feeFindMany, boostFindMany } = incomeService();
+    const { service } = incomeService();
 
     const result = await service.income({ source: 'SERVICE_FEE', status: 'PAID', page: 1, limit: 1 });
 
@@ -219,10 +242,6 @@ describe('Platform finance income list', () => {
         merchantName: 'Duka Kivule',
       }),
     );
-    expect(feeFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { settlementStatus: 'PAID' } }),
-    );
-    expect(boostFindMany).not.toHaveBeenCalled();
   });
 
   it('paginates the merged income list', async () => {
