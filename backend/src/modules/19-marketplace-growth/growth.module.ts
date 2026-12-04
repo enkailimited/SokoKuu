@@ -14,6 +14,7 @@ import { MonetizationService } from './monetization.service';
 import { PlatformFinanceService } from './platform-finance.service';
 import { SupportReviewsService } from './support-reviews.service';
 import { MerchantWalletService } from './wallet.service';
+import { EvpaySettlementWorker } from './evpay-settlement.worker';
 
 @Module({
   imports: [NotificationsModule],
@@ -32,6 +33,7 @@ import { MerchantWalletService } from './wallet.service';
     MerchantWalletService,
     SupportReviewsService,
     EvpayWebhookGuard,
+    EvpaySettlementWorker,
   ],
 })
 export class GrowthModule {}

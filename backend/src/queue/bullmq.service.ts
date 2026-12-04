@@ -3,26 +3,38 @@ import { ConfigService } from '@nestjs/config';
 import { JobsOptions, Queue, WorkerOptions } from 'bullmq';
 
 export const SMS_DISPATCH_QUEUE = 'sms-dispatch';
+export const EVPAY_SETTLEMENT_QUEUE = 'evpay-settlement';
 
 export interface SmsDispatchJob {
   smsLogId: string;
+}
+
+export interface EvpaySettlementJob {
+  deliveryId: string;
 }
 
 @Injectable()
 export class BullmqService implements OnModuleDestroy {
   private readonly logger = new Logger(BullmqService.name);
   private readonly enabled: boolean;
+  private readonly evpayEnabled: boolean;
   private readonly redisUrl: string;
   private smsQueue: Queue<SmsDispatchJob> | null = null;
+  private evpayQueue: Queue<EvpaySettlementJob> | null = null;
   private initializing: Promise<boolean> | null = null;
 
   constructor(private readonly configService: ConfigService) {
     this.enabled = this.configService.get<string>('BULLMQ_SMS_ENABLED') === 'true';
+    this.evpayEnabled = this.configService.get<string>('BULLMQ_EVPAY_ENABLED') === 'true';
     this.redisUrl = this.configService.get<string>('REDIS_URL') ?? 'redis://127.0.0.1:6379';
   }
 
   isEnabled(): boolean {
     return this.enabled;
+  }
+
+  isEvpayEnabled(): boolean {
+    return this.evpayEnabled;
   }
 
   connectionOptions(): WorkerOptions['connection'] {
@@ -68,6 +80,27 @@ export class BullmqService implements OnModuleDestroy {
     }
   }
 
+  async enqueueEvpaySettlement(deliveryId: string): Promise<boolean> {
+    if (!(await this.ensureEvpayReady()) || !this.evpayQueue) return false;
+    try {
+      await this.evpayQueue.add(
+        'settle',
+        { deliveryId },
+        {
+          jobId: `evpay-${deliveryId}`,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 5_000 },
+          removeOnComplete: { count: 1_000 },
+          removeOnFail: { count: 1_000 },
+        },
+      );
+      return true;
+    } catch (error) {
+      this.logger.warn(`Unable to enqueue EvPay delivery ${deliveryId}: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+
   async ensureReady(): Promise<boolean> {
     if (!this.enabled) return false;
     if (this.smsQueue) return true;
@@ -75,6 +108,24 @@ export class BullmqService implements OnModuleDestroy {
       this.initializing = this.createQueue();
     }
     return this.initializing;
+  }
+
+  async ensureEvpayReady(): Promise<boolean> {
+    if (!this.evpayEnabled) return false;
+    if (this.evpayQueue) return true;
+    try {
+      const queue = new Queue<EvpaySettlementJob>(EVPAY_SETTLEMENT_QUEUE, {
+        connection: this.connectionOptions(),
+        defaultJobOptions: { removeOnComplete: { count: 1_000 }, removeOnFail: { count: 1_000 } },
+      });
+      await queue.waitUntilReady();
+      this.evpayQueue = queue;
+      this.logger.log(`BullMQ ${EVPAY_SETTLEMENT_QUEUE} queue enabled.`);
+      return true;
+    } catch (error) {
+      this.logger.error(`EvPay BullMQ unavailable; durable delivery will remain pending: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
   }
 
   private async createQueue(): Promise<boolean> {
@@ -101,6 +152,8 @@ export class BullmqService implements OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     await this.smsQueue?.close();
+    await this.evpayQueue?.close();
     this.smsQueue = null;
+    this.evpayQueue = null;
   }
 }

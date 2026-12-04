@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma.service';
+import { BullmqService } from '@queue/bullmq.service';
 import { EvpayClient } from './evpay.client';
 import { BOOST_CONFIG_ID, FEE_CONFIG_ID } from './service-fee';
 import { EvpayWebhookDto, WalletCheckoutDto } from './growth.dto';
@@ -30,6 +32,7 @@ export class MerchantWalletService {
   constructor(
     private readonly db: PrismaService,
     private readonly evpay: EvpayClient,
+    private readonly bullmqService?: BullmqService,
   ) {}
 
   async summary(businessProfileId: string, page = 1, limit = 20) {
@@ -548,5 +551,71 @@ export class MerchantWalletService {
         sponsorshipId,
       };
     });
+  }
+
+  /** Stores a signed delivery before handing its settlement to BullMQ. */
+  async queueVerifiedWebhook(dto: EvpayWebhookDto, deliveryId?: string) {
+    if (!this.bullmqService?.isEvpayEnabled()) {
+      return this.handleWebhook(dto, deliveryId);
+    }
+
+    const deliveryKey = deliveryId?.slice(0, 128) ?? createHash('sha256')
+      .update(JSON.stringify(dto))
+      .digest('hex');
+    const delivery = await this.db.evpayWebhookDelivery.upsert({
+      where: { deliveryKey },
+      create: {
+        deliveryKey,
+        payload: { webhook: dto as unknown as Prisma.InputJsonValue, deliveryId: deliveryId ?? null },
+      },
+      update: {},
+      select: { id: true, status: true },
+    });
+    if (delivery.status === 'COMPLETED') {
+      return { received: true, ignored: true, reason: 'ALREADY_PROCESSED' };
+    }
+    if (await this.bullmqService.enqueueEvpaySettlement(delivery.id)) {
+      return { received: true, queued: true };
+    }
+
+    // Redis accelerates processing but is never a settlement dependency.
+    return this.processQueuedWebhook(delivery.id);
+  }
+
+  async processQueuedWebhook(deliveryId: string) {
+    const delivery = await this.db.evpayWebhookDelivery.findUnique({ where: { id: deliveryId } });
+    if (!delivery || delivery.status === 'COMPLETED') return;
+
+    const claimed = await this.db.evpayWebhookDelivery.updateMany({
+      where: {
+        id: deliveryId,
+        OR: [
+          { status: 'PENDING' },
+          { status: 'FAILED' },
+          { status: 'PROCESSING', updatedAt: { lte: new Date(Date.now() - 5 * 60 * 1000) } },
+        ],
+      },
+      data: { status: 'PROCESSING', attemptCount: { increment: 1 }, lastError: null },
+    });
+    if (claimed.count === 0) return;
+
+    try {
+      const envelope = metadataRecord(delivery.payload);
+      const webhook = envelope.webhook as unknown as EvpayWebhookDto;
+      if (!webhook || typeof webhook !== 'object') throw new Error('EVPAY_DELIVERY_PAYLOAD_INVALID');
+      const result = await this.handleWebhook(webhook, stringField(envelope.deliveryId));
+      await this.db.evpayWebhookDelivery.update({
+        where: { id: deliveryId },
+        data: { status: 'COMPLETED', processedAt: new Date(), lastError: null },
+      });
+      return result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'EVPAY_SETTLEMENT_FAILED';
+      await this.db.evpayWebhookDelivery.update({
+        where: { id: deliveryId },
+        data: { status: 'FAILED', lastError: message },
+      });
+      throw error;
+    }
   }
 }

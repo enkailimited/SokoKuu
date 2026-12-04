@@ -131,7 +131,7 @@ export class EvpayWebhookController {
     @Body() dto: EvpayWebhookDto,
     @Headers('x-evpay-delivery') deliveryId?: string,
   ) {
-    await this.service.handleWebhook(dto, deliveryId);
+    await this.service.queueVerifiedWebhook(dto, deliveryId);
     // EvPay treats anything other than this exact acknowledgement as a failed
     // delivery and retries it.
     return { status: 'OK' };

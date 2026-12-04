@@ -264,6 +264,21 @@ model MerchantWalletTransaction {
   @@map("merchant_wallet_transactions")
 }
 
+model EvpayWebhookDelivery {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deliveryKey String   @unique @map("delivery_key") @db.VarChar(128)
+  payload     Json
+  status      String   @default("PENDING") @db.VarChar(24)
+  attemptCount Int     @default(0) @map("attempt_count")
+  lastError   String?  @map("last_error")
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, updatedAt], map: "idx_evpay_webhook_delivery_status")
+  @@map("evpay_webhook_deliveries")
+}
+
 model PlatformBoostConfig {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   isSponsoredBoostEnabled Boolean @default(false) @map("is_sponsored_boost_enabled")
