@@ -6,11 +6,12 @@ import { AuditController } from './audit.controller';
 import { AuditService } from './audit.service';
 import { DisputeAlertConsumer } from './dispute-alert.consumer';
 import { RetentionCronService } from './retention-cron.service';
+import { ScheduledMaintenanceWorker } from './scheduled-maintenance.worker';
 
 @Module({
   imports: [ScheduleModule.forRoot(), NotificationsModule, DispatchModule],
   controllers: [AuditController],
-  providers: [AuditService, DisputeAlertConsumer, RetentionCronService],
+  providers: [AuditService, DisputeAlertConsumer, RetentionCronService, ScheduledMaintenanceWorker],
   exports: [AuditService, DisputeAlertConsumer, RetentionCronService],
 })
 export class AuditModule {}

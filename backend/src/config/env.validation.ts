@@ -23,6 +23,7 @@ export const envSchema = z.object({
   // Redis connectivity have been verified; the Postgres relay remains active.
   BULLMQ_SMS_ENABLED: z.enum(['true', 'false']).default('false'),
   BULLMQ_EVPAY_ENABLED: z.enum(['true', 'false']).default('false'),
+  BULLMQ_SCHEDULED_ENABLED: z.enum(['true', 'false']).default('false'),
   RABBITMQ_URL: z
     .string()
     .min(1, 'RABBITMQ_URL is required')

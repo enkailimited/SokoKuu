@@ -4,6 +4,7 @@ import { JobsOptions, Queue, WorkerOptions } from 'bullmq';
 
 export const SMS_DISPATCH_QUEUE = 'sms-dispatch';
 export const EVPAY_SETTLEMENT_QUEUE = 'evpay-settlement';
+export const SCHEDULED_MAINTENANCE_QUEUE = 'scheduled-maintenance';
 
 export interface SmsDispatchJob {
   smsLogId: string;
@@ -13,19 +14,26 @@ export interface EvpaySettlementJob {
   deliveryId: string;
 }
 
+export interface ScheduledMaintenanceJob {
+  task: 'weekly-retention';
+}
+
 @Injectable()
 export class BullmqService implements OnModuleDestroy {
   private readonly logger = new Logger(BullmqService.name);
   private readonly enabled: boolean;
   private readonly evpayEnabled: boolean;
+  private readonly scheduledEnabled: boolean;
   private readonly redisUrl: string;
   private smsQueue: Queue<SmsDispatchJob> | null = null;
   private evpayQueue: Queue<EvpaySettlementJob> | null = null;
+  private scheduledQueue: Queue<ScheduledMaintenanceJob> | null = null;
   private initializing: Promise<boolean> | null = null;
 
   constructor(private readonly configService: ConfigService) {
     this.enabled = this.configService.get<string>('BULLMQ_SMS_ENABLED') === 'true';
     this.evpayEnabled = this.configService.get<string>('BULLMQ_EVPAY_ENABLED') === 'true';
+    this.scheduledEnabled = this.configService.get<string>('BULLMQ_SCHEDULED_ENABLED') === 'true';
     this.redisUrl = this.configService.get<string>('REDIS_URL') ?? 'redis://127.0.0.1:6379';
   }
 
@@ -35,6 +43,10 @@ export class BullmqService implements OnModuleDestroy {
 
   isEvpayEnabled(): boolean {
     return this.evpayEnabled;
+  }
+
+  isScheduledEnabled(): boolean {
+    return this.scheduledEnabled;
   }
 
   connectionOptions(): WorkerOptions['connection'] {
@@ -128,6 +140,24 @@ export class BullmqService implements OnModuleDestroy {
     }
   }
 
+  async ensureScheduledReady(): Promise<Queue<ScheduledMaintenanceJob> | null> {
+    if (!this.scheduledEnabled) return null;
+    if (this.scheduledQueue) return this.scheduledQueue;
+    try {
+      const queue = new Queue<ScheduledMaintenanceJob>(SCHEDULED_MAINTENANCE_QUEUE, {
+        connection: this.connectionOptions(),
+        defaultJobOptions: { removeOnComplete: { count: 100 }, removeOnFail: { count: 100 } },
+      });
+      await queue.waitUntilReady();
+      this.scheduledQueue = queue;
+      this.logger.log(`BullMQ ${SCHEDULED_MAINTENANCE_QUEUE} queue enabled.`);
+      return queue;
+    } catch (error) {
+      this.logger.error(`Scheduled BullMQ unavailable; local cron remains active: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  }
+
   private async createQueue(): Promise<boolean> {
     try {
       const queue = new Queue<SmsDispatchJob>(SMS_DISPATCH_QUEUE, {
@@ -153,7 +183,9 @@ export class BullmqService implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     await this.smsQueue?.close();
     await this.evpayQueue?.close();
+    await this.scheduledQueue?.close();
     this.smsQueue = null;
     this.evpayQueue = null;
+    this.scheduledQueue = null;
   }
 }

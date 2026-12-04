@@ -5,11 +5,19 @@ import { PrismaService } from '@database/prisma.service';
 @Injectable()
 export class RetentionCronService {
   private readonly logger = new Logger(RetentionCronService.name);
+  private bullmqSchedulingActive = false;
 
   constructor(private readonly prismaService: PrismaService) {}
 
+  setBullmqSchedulingActive(active: boolean): void {
+    this.bullmqSchedulingActive = active;
+  }
+
   @Cron('0 0 2 * * 0', { timeZone: 'Africa/Dar_es_Salaam' })
   async handleWeeklyRetentionCleanup(): Promise<{ purgedKeys: number; archivedLedgers: number }> {
+    if (this.bullmqSchedulingActive) {
+      return { purgedKeys: 0, archivedLedgers: 0 };
+    }
     this.logger.log('Executing weekly database retention and cold archival maintenance...');
     return this.runRetentionMaintenance();
   }
