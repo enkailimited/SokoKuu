@@ -115,15 +115,11 @@ export class SokoApiClient {
     return localStorage.getItem('sokokuu_access_token');
   }
 
-  private static getRefreshToken(): string | null {
-    return localStorage.getItem('sokokuu_refresh_token');
-  }
-
-  static setTokens(accessToken: string, refreshToken?: string) {
+  static setTokens(accessToken: string) {
     localStorage.setItem('sokokuu_access_token', accessToken);
-    if (refreshToken) {
-      localStorage.setItem('sokokuu_refresh_token', refreshToken);
-    }
+    // Clear tokens persisted by older releases. Refresh credentials now stay in
+    // the HttpOnly cookie and must never be readable by page JavaScript.
+    localStorage.removeItem('sokokuu_refresh_token');
   }
 
   static hasAccessToken(): boolean {
@@ -184,14 +180,12 @@ export class SokoApiClient {
   }
 
   private static async refreshAccessToken(): Promise<string | null> {
-    const refreshToken = this.getRefreshToken();
-    if (!refreshToken) return null;
-
     try {
       const res = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
+        credentials: 'include',
+        body: '{}',
       });
 
       if (!res.ok) {
@@ -201,9 +195,8 @@ export class SokoApiClient {
 
       const data = await res.json();
       const newAccessToken = data.accessToken || data.token;
-      const newRefreshToken = data.refreshToken;
       if (newAccessToken) {
-        this.setTokens(newAccessToken, newRefreshToken);
+        this.setTokens(newAccessToken);
         return newAccessToken;
       }
       return null;

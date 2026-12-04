@@ -23,7 +23,6 @@ import { SalesStaffManagement } from './SalesStaffManagement';
 
 interface WorkspaceLoginResponse {
   accessToken: string;
-  refreshToken: string;
   user: {
     id: string;
     phoneE164: string;
@@ -95,7 +94,7 @@ export function SalesWorkspace({
         false,
       );
       const loginRole = resp?.user?.role;
-      if (!resp?.accessToken || !resp?.refreshToken || !resp?.user || !loginRole) {
+      if (!resp?.accessToken || !resp?.user || !loginRole) {
         throw new Error(
           isSw ? 'Majibu ya uthibitisho hayakukamilika.' : 'Incomplete authentication response.',
         );
@@ -110,7 +109,7 @@ export function SalesWorkspace({
         return;
       }
 
-      SokoApiClient.setTokens(resp.accessToken, resp.refreshToken);
+      SokoApiClient.setTokens(resp.accessToken);
       let lang = normalizeLocale(
         resp.user.preferredLanguage ?? resp.user.preferredLocale,
       );

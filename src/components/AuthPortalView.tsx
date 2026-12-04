@@ -70,7 +70,6 @@ const isValidTanzaniaCoordinate = (latitude: number, longitude: number): boolean
 
 interface AuthTokenResponsePayload {
   accessToken: string;
-  refreshToken: string;
   user: {
     id: string;
     phoneE164: string;
@@ -159,7 +158,7 @@ export function AuthPortalView({
   }, []);
 
   const hydrateAndEnter = async (resp: AuthTokenResponsePayload, fallbackPhone: string) => {
-    SokoApiClient.setTokens(resp.accessToken, resp.refreshToken);
+    SokoApiClient.setTokens(resp.accessToken);
     setBackendOnline(true);
 
     const role = resp.user.role;

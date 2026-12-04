@@ -80,7 +80,7 @@ export class IdentityController {
     @Body() dto: RegisterDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokenResponse> {
+  ): Promise<BrowserAuthTokenResponse> {
     return this.issueSession(this.identityService.register(dto, req.ip), res);
   }
 
@@ -95,7 +95,7 @@ export class IdentityController {
     @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokenResponse> {
+  ): Promise<BrowserAuthTokenResponse> {
     return this.issueSession(this.identityService.login(dto, req.ip), res);
   }
 
@@ -110,7 +110,7 @@ export class IdentityController {
     @Body() dto: RefreshTokenDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokenResponse> {
+  ): Promise<BrowserAuthTokenResponse> {
     const refreshToken = dto.refreshToken ?? readCookie(req.headers.cookie, REFRESH_COOKIE_NAME);
     return this.issueSession(
       this.identityService.refresh({ ...dto, refreshToken }, req.ip),
@@ -215,10 +215,11 @@ export class IdentityController {
   private async issueSession(
     pending: Promise<AuthTokenResponse>,
     res: Response,
-  ): Promise<AuthTokenResponse> {
+  ): Promise<BrowserAuthTokenResponse> {
     const session = await pending;
     this.setRefreshCookie(res, session.refreshToken);
-    return session;
+    const { refreshToken: _refreshToken, ...browserResponse } = session;
+    return browserResponse;
   }
 
   private setRefreshCookie(res: Response, refreshToken?: string): void {
@@ -243,3 +244,4 @@ export class IdentityController {
     });
   }
 }
+type BrowserAuthTokenResponse = Omit<AuthTokenResponse, 'refreshToken'>;
