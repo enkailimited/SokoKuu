@@ -11,6 +11,17 @@ import { AppModule } from './app.module';
 
 export function configureApp(app: INestApplication): void {
   const configService = app.get(ConfigService);
+  const isProduction = configService.get<string>('NODE_ENV') === 'production';
+
+  // Production traffic reaches Nest only through the local Nginx reverse
+  // proxy. Trust exactly that proxy so IP-based throttling/audit records use
+  // the client address from X-Forwarded-For, rather than the proxy address.
+  if (isProduction) {
+    const express = app.getHttpAdapter().getInstance() as {
+      set(setting: string, value: unknown): void;
+    };
+    express.set('trust proxy', 1);
+  }
 
   app.useLogger(app.get(Logger));
   app.use(helmet());
@@ -80,7 +91,14 @@ async function bootstrap(): Promise<void> {
   // socket defaults are already in effect.
   configureOutboundIpFamily(configService.get<boolean>('EVPAY_FORCE_IPV4') ?? true);
   const port = configService.get<number>('PORT') ?? 8080;
-  await app.listen(port);
+  // Nginx terminates public traffic in production. Binding Nest to loopback
+  // prevents any accidental firewall/configuration change from exposing the
+  // backend directly without TLS, proxy limits, and static security headers.
+  if (configService.get<string>('NODE_ENV') === 'production') {
+    await app.listen(port, '127.0.0.1');
+  } else {
+    await app.listen(port);
+  }
 }
 
 if (require.main === module) {
