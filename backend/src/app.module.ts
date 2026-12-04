@@ -12,6 +12,7 @@ import { TenantContextGuard } from '@common/security/tenant-context.guard';
 import { validateEnv } from '@config/env.validation';
 import { PrismaModule } from '@database/prisma.module';
 import { RedisModule } from '@redis/redis.module';
+import { BullmqModule } from './queue/bullmq.module';
 import { HealthModule } from './health/health.module';
 import { IdentityModule } from '@modules/01-identity/identity.module';
 import { AuthorizationModule } from '@modules/02-authorization/authorization.module';
@@ -56,6 +57,7 @@ import { ImageKitUploadModule } from '@modules/18-uploads/imagekit-upload.module
     ]),
     PrismaModule,
     RedisModule,
+    BullmqModule,
     HealthModule,
     IdentityModule,
     AuthorizationModule,

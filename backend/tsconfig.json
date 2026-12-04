@@ -16,6 +16,7 @@
       "@config/*": ["src/config/*"],
       "@database/*": ["src/database/*"],
       "@redis/*": ["src/redis/*"],
+      "@queue/*": ["src/queue/*"],
       "@modules/*": ["src/modules/*"]
     },
     "incremental": true,

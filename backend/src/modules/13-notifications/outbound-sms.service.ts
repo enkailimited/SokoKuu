@@ -2,12 +2,15 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OutboxStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma.service';
+import { BullmqService } from '@queue/bullmq.service';
 
 export interface OutboundSmsRequest {
   recipientPhoneE164: string;
   messageBody: string;
   outboxEventId?: string;
   maxAttempts?: number;
+  /** OTPs must be delivered before their challenge can be persisted. */
+  requireImmediateDelivery?: boolean;
 }
 
 export interface NextSmsSendResult {
@@ -26,6 +29,7 @@ export class OutboundSmsService {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly configService: ConfigService,
+    private readonly bullmqService?: BullmqService,
   ) {}
 
   async queueAndDispatchSms(
@@ -48,6 +52,13 @@ export class OutboundSmsService {
       select: { id: true, status: true },
     });
 
+    if (!tx && !input.requireImmediateDelivery) {
+      const enqueued = await this.bullmqService?.enqueueSmsDispatch(created.id);
+      if (enqueued) {
+        return { smsLogId: created.id, status: created.status };
+      }
+    }
+
     if (!tx) {
       const dispatched = await this.dispatchSmsLog(created.id);
       return { smsLogId: dispatched.smsLogId, status: dispatched.status };
@@ -63,6 +74,49 @@ export class OutboundSmsService {
 
     if (!log) {
       throw new Error(`SmsDeliveryLog ${smsLogId} not found.`);
+    }
+
+    if (log.status === 'SENT' || log.status === 'DEAD_LETTER') {
+      return {
+        smsLogId,
+        status: log.status,
+        attemptCount: log.attemptCount,
+        providerMessageId: log.providerMessageId,
+        nextRetryAt: log.nextRetryAt?.toISOString() ?? null,
+        lastError: log.lastError,
+      };
+    }
+
+    // A BullMQ worker and the durable Postgres fallback relay can race safely:
+    // only the process that claims this row is allowed to call NextSMS.
+    const staleProcessingAt = new Date(Date.now() - 5 * 60 * 1000);
+    const smsDeliveryLog = this.prismaService.smsDeliveryLog as typeof this.prismaService.smsDeliveryLog & {
+      updateMany?: (args: unknown) => Promise<{ count: number }>;
+    };
+    // The fallback branch keeps older narrow test doubles compatible. Real
+    // Prisma delegates always expose updateMany and therefore take the claim.
+    const claimed = smsDeliveryLog.updateMany
+      ? await smsDeliveryLog.updateMany({
+          where: {
+            id: smsLogId,
+            OR: [
+              { status: 'QUEUED' },
+              { status: 'FAILED', nextRetryAt: { lte: new Date() } },
+              { status: 'PROCESSING', updatedAt: { lte: staleProcessingAt } },
+            ],
+          },
+          data: { status: 'PROCESSING' },
+        })
+      : { count: 1 };
+    if (claimed.count === 0) {
+      return {
+        smsLogId,
+        status: 'FAILED',
+        attemptCount: log.attemptCount,
+        providerMessageId: log.providerMessageId,
+        nextRetryAt: log.nextRetryAt?.toISOString() ?? null,
+        lastError: log.lastError,
+      };
     }
 
     const nextAttempt = log.attemptCount + 1;
@@ -200,6 +254,7 @@ export class OutboundSmsService {
         OR: [
           { status: 'QUEUED' },
           { status: 'FAILED', nextRetryAt: { lte: new Date() } },
+          { status: 'PROCESSING', updatedAt: { lte: new Date(Date.now() - 5 * 60 * 1000) } },
         ],
       },
       orderBy: { nextRetryAt: 'asc' },

@@ -5,6 +5,7 @@ import { NotificationInboxController } from './notification-inbox.controller';
 import { NotificationsController } from './notifications.controller';
 import { OutboundSmsService } from './outbound-sms.service';
 import { OutboxRelayWorker } from './outbox-relay.worker';
+import { SmsQueueWorker } from './sms-queue.worker';
 import { RealtimeGateway } from './realtime.gateway';
 import { WebPushDispatchService } from './web-push.service';
 import { WebPushController } from './web-push.controller';
@@ -27,6 +28,7 @@ import { UserNotificationService } from './user-notification.service';
   providers: [
     OutboundSmsService,
     OutboxRelayWorker,
+    SmsQueueWorker,
     RealtimeGateway,
     WebPushDispatchService,
     UserNotificationService,

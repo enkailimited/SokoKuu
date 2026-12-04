@@ -144,6 +144,7 @@ export class IdentityService {
       const delivered = await this.outboundSmsService.queueAndDispatchSms({
         recipientPhoneE164: dto.phoneE164,
         messageBody: message,
+        requireImmediateDelivery: true,
       });
 
       if (delivered.status !== 'SENT' && isProduction) {
@@ -828,6 +829,7 @@ export class IdentityService {
           recipientPhoneE164: dto.phoneE164,
           messageBody: `SokoKuu: Nambari yako ya kubadilisha nywila ni ${code}. Itakwisha baada ya dakika 5.`,
           maxAttempts: 3,
+          requireImmediateDelivery: true,
         });
       } catch (error) {
         if (this.isProductionEnv()) {

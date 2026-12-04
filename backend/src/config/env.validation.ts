@@ -19,6 +19,9 @@ export const envSchema = z.object({
     .refine((val) => /^rediss?:\/\/.+/.test(val), {
       message: 'REDIS_URL must start with redis:// or rediss://',
     }),
+  // Phase 1 queue migration. Disabled until the deployed worker and local
+  // Redis connectivity have been verified; the Postgres relay remains active.
+  BULLMQ_SMS_ENABLED: z.enum(['true', 'false']).default('false'),
   RABBITMQ_URL: z
     .string()
     .min(1, 'RABBITMQ_URL is required')
