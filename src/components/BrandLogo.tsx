@@ -212,8 +212,12 @@ export function SokoKuuAppIcon({
       role="img"
       aria-label="SokoKuu App Icon"
       shapeRendering="geometricPrecision"
-        className={`${sizeClass} sk-brand-mark select-none overflow-visible`}
+      className={`${sizeClass} sk-brand-mark select-none overflow-visible`}
     >
+      {/* This is intentionally part of the SVG, rather than only a CSS
+          background: browser/device forced-dark modes can otherwise turn the
+          transparent icon plate dark and lose the emerald detail. */}
+      <rect x="0" y="0" width="240" height="240" rx="38" fill="#ffffff" />
       <AppIconDefs gradId={gradId} clipId={clipId} animated={animated} />
       <AppIconLayers gradId={gradId} clipId={clipId} animated={animated} />
     </svg>
