@@ -177,11 +177,18 @@ export function MerchantWalletBillingView({
           {notice}
         </p>
       )}
-      {summary && !summary.isApplicableToMe && (
+      {summary && !config?.isEnabled && (
         <p role="status" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
           {sw
-            ? 'Ada ya huduma haihitajiki kwa akaunti yako kwa mpangilio wa sasa wa Admin.'
-            : 'Service fees do not apply to your account under the current Admin billing mode.'}
+            ? 'Ada za huduma zimezimwa na Super Admin. Salio la wallet linaonekana hapa, lakini deni jipya la ada halitaongezeka mpaka huduma iwashwe.'
+            : 'Service fees are disabled by the Super Admin. Your wallet is shown here, but no new service-fee bill will accrue until billing is enabled.'}
+        </p>
+      )}
+      {summary && config?.isEnabled && !summary.isApplicableToMe && (
+        <p role="status" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
+          {sw
+            ? 'Ada za huduma zipo hai, lakini hazijachaguliwa kwa aina ya akaunti yako kwenye mpangilio wa sasa wa Admin.'
+            : 'Service fees are enabled, but the current Admin billing mode does not target your account role.'}
         </p>
       )}
       {!summary ? (
