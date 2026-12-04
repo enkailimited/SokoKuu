@@ -37,15 +37,9 @@ import {
   type SupplierDeliveryPayload,
 } from '../lib/supplierDeliveryOffline';
 import { ImageKitUpload } from './ImageKitUpload';
+import { SUPPLIER_TAB_LABELS, type SupplierTab } from './supplier-tabs';
 
-export type SupplierTab = 'warehouse' | 'publish' | 'orders' | 'reports';
-
-export const SUPPLIER_TAB_LABELS: Record<SupplierTab, string> = {
-  warehouse: 'Ghala & Stock',
-  publish: 'Peleka Sokoni',
-  orders: 'Oda & Usafirishaji',
-  reports: 'Ripoti',
-};
+export type { SupplierTab } from './supplier-tabs';
 
 type DeliveryPolicyCode =
   | 'FREE_DELIVERY_ABOVE_MINIMUM'

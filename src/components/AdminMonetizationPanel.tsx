@@ -57,6 +57,7 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
   const [planDraft, setPlanDraft] = useState<PlanDraft>(EMPTY_PLAN_DRAFT);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState('');
+  const [feeConfirmationOpen, setFeeConfirmationOpen] = useState(false);
 
   const load = useCallback(async () => {
     const [feeResponse, boostResponse, planResponse] = await Promise.all([
@@ -105,6 +106,32 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
       : current);
   }
 
+  function feePayload() {
+    if (!fee) return {};
+    return {
+      isEnabled: fee.isEnabled,
+      isSellerFeeEnabled: fee.isSellerFeeEnabled ?? true,
+      isBuyerFeeEnabled: fee.isBuyerFeeEnabled ?? false,
+      feePerUnitTzs: fee.feePerUnitTzs,
+      sellerFeePerUnitTzs: fee.sellerFeePerUnitTzs ?? fee.feePerUnitTzs,
+      buyerFeePerUnitTzs: fee.buyerFeePerUnitTzs ?? fee.feePerUnitTzs,
+      minPaymentThresholdTzs: fee.minPaymentThresholdTzs,
+      passThroughGatewayFee: fee.passThroughGatewayFee,
+      gatewayFeeBps: fee.gatewayFeeBps,
+      applicableRoles: fee.applicableRoles,
+      sellerTargetRoles: fee.sellerTargetRoles ?? ['SUPPLIER'],
+      buyerTargetRoles: fee.buyerTargetRoles ?? ['WHOLESALER'],
+      eligibleUnitCodes: fee.eligibleUnitCodes,
+    };
+  }
+
+  function saveFees() {
+    void run('fees', () => SokoApiClient.patch(
+      '/admin/monetization/service-fees',
+      feePayload(),
+    ));
+  }
+
   function planPayload() {
     return {
       code: planDraft.code.trim(),
@@ -140,21 +167,8 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
         className={card}
         onSubmit={(event) => {
           event.preventDefault();
-          void run('fees', () => SokoApiClient.patch('/admin/monetization/service-fees', {
-            isEnabled: fee.isEnabled,
-            isSellerFeeEnabled: fee.isSellerFeeEnabled ?? true,
-            isBuyerFeeEnabled: fee.isBuyerFeeEnabled ?? false,
-            feePerUnitTzs: fee.feePerUnitTzs,
-            sellerFeePerUnitTzs: fee.sellerFeePerUnitTzs ?? fee.feePerUnitTzs,
-            buyerFeePerUnitTzs: fee.buyerFeePerUnitTzs ?? fee.feePerUnitTzs,
-            minPaymentThresholdTzs: fee.minPaymentThresholdTzs,
-            passThroughGatewayFee: fee.passThroughGatewayFee,
-            gatewayFeeBps: fee.gatewayFeeBps,
-            applicableRoles: fee.applicableRoles,
-            sellerTargetRoles: fee.sellerTargetRoles ?? ['SUPPLIER'],
-            buyerTargetRoles: fee.buyerTargetRoles ?? ['WHOLESALER'],
-            eligibleUnitCodes: fee.eligibleUnitCodes,
-          }));
+          if (fee.isEnabled) setFeeConfirmationOpen(true);
+          else saveFees();
         }}
       >
         <h3 className="font-bold">{sw ? 'Ada ya Katoni / Kreti' : 'Carton / Crate service fees'}</h3>
@@ -213,24 +227,6 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
         </label>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex gap-3">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={fee.isSellerFeeEnabled ?? true}
-              onChange={(event) => setFee({ ...fee, isSellerFeeEnabled: event.target.checked })}
-            />
-            {sw ? 'Ada kwa Muuzaji (Supplier)' : 'Seller fee (Supplier)'}
-          </label>
-          <label className="flex gap-3">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={fee.isBuyerFeeEnabled ?? false}
-              onChange={(event) => setFee({ ...fee, isBuyerFeeEnabled: event.target.checked })}
-            />
-            {sw ? 'Ada kwa Mnunuzi (Wholesaler)' : 'Buyer fee (Wholesaler)'}
-          </label>
           <label className="block">
             {sw ? 'Ada ya Muuzaji / kipimo (TZS)' : 'Seller rate / unit (TZS)'}
             <input
@@ -329,11 +325,63 @@ export function AdminMonetizationPanel({ locale = 'sw' }: { locale?: Locale }) {
             ? 'Ada huhesabiwa baada ya mzigo kupokelewa tu. Takwimu za mapato ziko kwenye ukurasa wa Fedha za Jukwaa.'
             : 'Fees accrue only after delivery is completed. Revenue tracking lives on the Platform Finance page.'}
         </p>
+        {feeConfirmationOpen && fee.isEnabled && (
+          <aside
+            role="alert"
+            className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-2"
+          >
+            <h4 className="font-bold">
+              {sw ? 'Thibitisha kuanza kukusanya ada' : 'Confirm service-fee activation'}
+            </h4>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                {sw
+                  ? `Mode: ${billingMode === 'SELLER' ? 'Supplier / Muuzaji pekee' : billingMode === 'BUYER' ? 'Wholesaler / Mnunuzi pekee' : 'Supplier na Wholesaler (pande zote)'}.`
+                  : `Mode: ${billingMode === 'SELLER' ? 'Supplier / seller only' : billingMode === 'BUYER' ? 'Wholesaler / buyer only' : 'Supplier and wholesaler (both sides)'}.`}
+              </li>
+              <li>
+                {sw
+                  ? `Ada huanza kwa oda mpya zenye ${fee.eligibleUnitCodes.join(', ')} baada ya DELIVERED; haibadilishi oda za zamani.`
+                  : `Fees begin only for new DELIVERED orders with ${fee.eligibleUnitCodes.join(', ')}; past orders are unchanged.`}
+              </li>
+              <li>
+                {sw
+                  ? `Kima cha kulipa kwa MNO: TZS ${fee.minPaymentThresholdTzs}.`
+                  : `Minimum MNO settlement: TZS ${fee.minPaymentThresholdTzs}.`}
+              </li>
+            </ul>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <button
+                type="button"
+                className={button}
+                disabled={busy.fees}
+                onClick={() => {
+                  setFeeConfirmationOpen(false);
+                  saveFees();
+                }}
+              >
+                {busy.fees ? (sw ? 'Inahifadhi…' : 'Saving…') : sw ? 'Thibitisha na Hifadhi' : 'Confirm and save'}
+              </button>
+              <button
+                type="button"
+                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+                disabled={busy.fees}
+                onClick={() => setFeeConfirmationOpen(false)}
+              >
+                {sw ? 'Rudi uhariri' : 'Review settings'}
+              </button>
+            </div>
+          </aside>
+        )}
         <button
           className={button}
-          disabled={busy.fees || !fee.applicableRoles.length || !fee.eligibleUnitCodes.length}
+          disabled={busy.fees || feeConfirmationOpen || !fee.applicableRoles.length || !fee.eligibleUnitCodes.length}
         >
-          {busy.fees ? (sw ? 'Inahifadhi…' : 'Saving…') : sw ? 'Hifadhi' : 'Save'}
+          {busy.fees
+            ? (sw ? 'Inahifadhi…' : 'Saving…')
+            : fee.isEnabled
+              ? (sw ? 'Kagua na Hifadhi' : 'Review and save')
+              : (sw ? 'Hifadhi' : 'Save')}
         </button>
       </form>
 

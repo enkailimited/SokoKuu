@@ -34,7 +34,7 @@ import {
 } from '../services/webPushRegistrationService';
 import { sokoRealtime } from '../services/sokoRealtimeClient';
 import { SokoApiClient } from '../services/sokoApiClient';
-import { SUPPLIER_TAB_LABELS, type SupplierTab } from './SupplierDashboardView';
+import { SUPPLIER_TAB_LABELS, type SupplierTab } from './supplier-tabs';
 
 export type StompPacketType =
   | 'NEW_B2B_ORDER_REQUEST'

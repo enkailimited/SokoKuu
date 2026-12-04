@@ -235,6 +235,8 @@ model MerchantServiceFeeEntry {
   @@unique([orderId, businessProfileId, partySide])
   @@index([businessProfileId, settlementStatus])
   @@index([businessProfileId, billingWeekKey, settlementStatus])
+  @@index([createdAt(sort: Desc)], map: "idx_service_fee_created")
+  @@index([settlementStatus, createdAt(sort: Desc)], map: "idx_service_fee_status_created")
   @@map("merchant_service_fee_entries")
 }
 
@@ -307,6 +309,8 @@ model MerchantSponsorship {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   merchant BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Restrict)
   @@index([businessProfileId, status, expiresAt])
+  @@index([createdAt(sort: Desc)], map: "idx_sponsorship_created")
+  @@index([status, createdAt(sort: Desc)], map: "idx_sponsorship_status_created")
   @@map("merchant_sponsorships")
 }
 

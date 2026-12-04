@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma.service';
 import { isoWeekKey } from './service-fee';
 
@@ -237,80 +238,59 @@ export class PlatformFinanceService {
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
     const source = input.source === 'SERVICE_FEE' || input.source === 'BOOST' ? input.source : 'ALL';
     const status = input.status?.trim() || '';
-
-    const [feeRows, boostRows] = await Promise.all([
-      source === 'BOOST'
-        ? []
-        : this.db.merchantServiceFeeEntry.findMany({
-            where: status ? { settlementStatus: status } : undefined,
-            orderBy: { createdAt: 'desc' },
-            take: 1000,
-            select: {
-              id: true,
-              partySide: true,
-              totalFeeTzs: true,
-              settlementStatus: true,
-              billingWeekKey: true,
-              createdAt: true,
-              order: { select: { orderRef: true } },
-              merchant: { select: { businessName: true, smsShortCode: true } },
-            },
-          }),
-      source === 'SERVICE_FEE'
-        ? []
-        : this.db.merchantSponsorship.findMany({
-            where: {
-              amountPaidTzs: { gt: 0n },
-              ...(status ? { status } : {}),
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 1000,
-            select: {
-              id: true,
-              tierCode: true,
-              amountPaidTzs: true,
-              status: true,
-              startsAt: true,
-              createdAt: true,
-              merchant: { select: { businessName: true, smsShortCode: true } },
-            },
-          }),
+    const feeFilter = source === 'BOOST'
+      ? Prisma.sql`WHERE FALSE`
+      : status
+        ? Prisma.sql`WHERE e.settlement_status = ${status}`
+        : Prisma.empty;
+    const boostFilter = source === 'SERVICE_FEE'
+      ? Prisma.sql`WHERE FALSE`
+      : status
+        ? Prisma.sql`WHERE s.amount_paid_tzs > 0 AND s.status = ${status}`
+        : Prisma.sql`WHERE s.amount_paid_tzs > 0`;
+    const feed = Prisma.sql`
+      WITH income AS (
+        SELECT e.id::text AS id, 'SERVICE_FEE'::text AS source,
+          e.party_side AS "subType", 'Service fee'::text AS label,
+          b.business_name AS "merchantName", b.sms_short_code AS "merchantCode",
+          e.total_fee_tzs::text AS "amountTzs", e.settlement_status AS status,
+          e.created_at AS "occurredAt", e.billing_week_key AS reference,
+          o.order_ref AS "orderRef", NULL::text AS details
+        FROM merchant_service_fee_entries e
+        JOIN business_profiles b ON b.id = e.business_profile_id
+        JOIN orders o ON o.id = e.order_id
+        ${feeFilter}
+        UNION ALL
+        SELECT s.id::text AS id, 'BOOST'::text AS source,
+          s.tier_code AS "subType", 'Sponsored boost'::text AS label,
+          b.business_name AS "merchantName", b.sms_short_code AS "merchantCode",
+          s.amount_paid_tzs::text AS "amountTzs", s.status AS status,
+          s.starts_at AS "occurredAt", upper(left(s.id::text, 8)) AS reference,
+          NULL::text AS "orderRef", NULL::text AS details
+        FROM merchant_sponsorships s
+        JOIN business_profiles b ON b.id = s.business_profile_id
+        ${boostFilter}
+      )
+    `;
+    type IncomeRow = Omit<FinanceIncomeItem, 'source' | 'occurredAt'> & {
+      source: string;
+      occurredAt: Date;
+    };
+    const offset = (page - 1) * limit;
+    const [rows, countRows] = await Promise.all([
+      this.db.$queryRaw<IncomeRow[]>(Prisma.sql`${feed}
+        SELECT * FROM income ORDER BY "occurredAt" DESC, id DESC OFFSET ${offset} LIMIT ${limit}`),
+      this.db.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`${feed} SELECT COUNT(*)::bigint AS total FROM income`),
     ]);
-
-    const items: FinanceIncomeItem[] = [
-      ...feeRows.map((row) => ({
-        id: row.id,
-        source: 'SERVICE_FEE' as const,
-        subType: row.partySide,
-        label: 'Service fee',
-        merchantName: row.merchant.businessName,
-        merchantCode: row.merchant.smsShortCode,
-        amountTzs: asBigInt(row.totalFeeTzs).toString(),
-        status: row.settlementStatus,
-        occurredAt: row.createdAt.toISOString(),
-        reference: row.billingWeekKey,
-        orderRef: row.order.orderRef,
-        details: null,
-      })),
-      ...boostRows.map((row) => ({
-        id: row.id,
-        source: 'BOOST' as const,
-        subType: row.tierCode,
-        label: 'Sponsored boost',
-        merchantName: row.merchant.businessName,
-        merchantCode: row.merchant.smsShortCode,
-        amountTzs: asBigInt(row.amountPaidTzs).toString(),
-        status: row.status,
-        occurredAt: row.startsAt.toISOString(),
-        reference: row.id.slice(0, 8).toUpperCase(),
-        orderRef: null,
-        details: null,
-      })),
-    ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    const items: FinanceIncomeItem[] = rows.map((row) => ({
+      ...row,
+      source: row.source as FinanceIncomeItem['source'],
+      occurredAt: row.occurredAt.toISOString(),
+    }));
 
     return {
-      items: items.slice((page - 1) * limit, page * limit),
-      total: items.length,
+      items,
+      total: Number(countRows[0]?.total ?? 0n),
       page,
       limit,
     };

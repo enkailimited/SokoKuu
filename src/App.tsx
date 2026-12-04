@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { t, type Locale } from './i18n';
 import { DataSaverProvider } from './context/DataSaverContext';
 import { HybridModeProvider } from './context/HybridModeContext';
@@ -15,23 +15,11 @@ import {
   type MerchantNavView,
 } from './components/BrandedAppBarWithAlerts';
 import { ConsumerDashboardView } from './components/ConsumerDashboardView';
-import { type RetailerTab } from './components/RetailerShoppingView';
-import { SokoniCoreEngine } from './components/SokoniCoreEngine';
-import { WholesalerOperationsView } from './components/WholesalerOperationsView';
-import { MerchantWarehouseView } from './components/MerchantWarehouseView';
-import {
-  SupplierDashboardView,
-  type SupplierTab,
-} from './components/SupplierDashboardView';
+import type { RetailerTab } from './components/RetailerShoppingView';
+import type { SupplierTab } from './components/supplier-tabs';
 import { MerchantDashboardView } from './components/MerchantDashboardView';
-import { InventoryAndUnitManager } from './components/InventoryAndUnitManager';
-import { HybridAnalyticsDashboard } from './components/HybridAnalyticsDashboard';
-import { FullPageMarketplaceMap } from './components/FullPageMarketplaceMap';
-import { MerchantRouteBatchMapView } from './components/MerchantRouteBatchMapView';
-import { DeliveryZoneOrderMapPanel } from './components/DeliveryZoneOrderMapPanel';
 import { OrderCareOverlay } from './components/OrderCareOverlay';
 import { MobileDriverReceiptCard } from './components/MobileDriverReceiptCard';
-import { SuperAdminDiagnosticsView } from './components/SuperAdminDiagnosticsView';
 import { ProfileEditView, SettingsView } from './components/AccountPages';
 import { BackendOfflineBanner } from './components/DatabaseStateBanner';
 
@@ -42,6 +30,20 @@ import {
 import { SokoSplashScreen } from './components/SokoSplashScreen';
 import { SalesWorkspace } from './components/SalesWorkspace';
 import { SokoApiClient, isSokoNetworkError } from './services/sokoApiClient';
+
+// Merchant operations, mapping, and Super Admin tools are substantial screens.
+// Load each only when its tab is opened so routine dashboard startup remains fast
+// on mobile networks and with large operational datasets.
+const SokoniCoreEngine = lazy(() => import('./components/SokoniCoreEngine').then((m) => ({ default: m.SokoniCoreEngine })));
+const WholesalerOperationsView = lazy(() => import('./components/WholesalerOperationsView').then((m) => ({ default: m.WholesalerOperationsView })));
+const MerchantWarehouseView = lazy(() => import('./components/MerchantWarehouseView').then((m) => ({ default: m.MerchantWarehouseView })));
+const SupplierDashboardView = lazy(() => import('./components/SupplierDashboardView').then((m) => ({ default: m.SupplierDashboardView })));
+const InventoryAndUnitManager = lazy(() => import('./components/InventoryAndUnitManager').then((m) => ({ default: m.InventoryAndUnitManager })));
+const HybridAnalyticsDashboard = lazy(() => import('./components/HybridAnalyticsDashboard').then((m) => ({ default: m.HybridAnalyticsDashboard })));
+const FullPageMarketplaceMap = lazy(() => import('./components/FullPageMarketplaceMap').then((m) => ({ default: m.FullPageMarketplaceMap })));
+const MerchantRouteBatchMapView = lazy(() => import('./components/MerchantRouteBatchMapView').then((m) => ({ default: m.MerchantRouteBatchMapView })));
+const DeliveryZoneOrderMapPanel = lazy(() => import('./components/DeliveryZoneOrderMapPanel').then((m) => ({ default: m.DeliveryZoneOrderMapPanel })));
+const SuperAdminDiagnosticsView = lazy(() => import('./components/SuperAdminDiagnosticsView').then((m) => ({ default: m.SuperAdminDiagnosticsView })));
 
 type ActiveAccountPage = 'DASHBOARD' | 'PROFILE' | 'SETTINGS';
 
@@ -658,6 +660,13 @@ function SinglePlatformShell() {
               : 'min-w-0 space-y-6 sk-dashboard-crossfade'
           }
         >
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600" role="status">
+                {locale === 'sw' ? 'Inafungua sehemu…' : 'Opening workspace…'}
+              </div>
+            }
+          >
           {activePage === 'DASHBOARD' && (
             <>
               {activeProfile.role === 'CONSUMER' && (
@@ -890,6 +899,7 @@ function SinglePlatformShell() {
               onBackToDashboard={() => setActivePage('DASHBOARD')}
             />
           )}
+          </Suspense>
         </div>
       </main>
 
