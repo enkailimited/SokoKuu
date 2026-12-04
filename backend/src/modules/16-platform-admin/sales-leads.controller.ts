@@ -19,15 +19,15 @@ export class SalesLeadsController {
   constructor(private readonly salesLeadsService: SalesLeadsService) {}
 
   @Get()
-  @Roles(Role.SUPER_ADMIN, Role.WHOLESALER, Role.RETAILER, Role.SALES_STAFF)
+  @Roles(Role.SUPER_ADMIN, Role.SALES_STAFF)
   @ApiQuery({ name: 'status', required: false })
-  @ApiOperation({ summary: 'List field-captured Merchant prospect and converted leads' })
+  @ApiOperation({ summary: 'List platform sales-team prospect and converted Merchant leads' })
   listLeads(@Query('status') status?: string) {
     return this.salesLeadsService.listLeads(status);
   }
 
   @Post()
-  @Roles(Role.SUPER_ADMIN, Role.WHOLESALER, Role.RETAILER, Role.SALES_STAFF)
+  @Roles(Role.SUPER_ADMIN, Role.SALES_STAFF)
   @ApiOperation({
     summary: 'Capture prospective Merchant lead with mandatory WGS84 GPS coordinates',
   })
@@ -57,7 +57,7 @@ export class SalesLeadsController {
   }
 
   @Patch(':leadId')
-  @Roles(Role.SUPER_ADMIN, Role.WHOLESALER, Role.RETAILER, Role.SALES_STAFF)
+  @Roles(Role.SUPER_ADMIN, Role.SALES_STAFF)
   @ApiOperation({ summary: 'Update a lead destination pin and main-road pin-points from the field' })
   @ApiResponse({ status: 200, description: 'Lead geo-capture updated' })
   updateLeadLocation(
@@ -68,7 +68,7 @@ export class SalesLeadsController {
   }
 
   @Post(':leadId/convert')
-  @Roles(Role.SUPER_ADMIN, Role.WHOLESALER, Role.RETAILER, Role.SALES_STAFF)
+  @Roles(Role.SUPER_ADMIN, Role.SALES_STAFF)
   @ApiOperation({
     summary: 'Convert prospective Merchant lead atomically with optimistic version locking',
   })

@@ -119,7 +119,10 @@ export class SalesLeadsService {
   async captureProspectLead(dto: CreateLeadDto | PublicLeadDto, agentUserId: string) {
     const leadId = randomUUID();
     const accuracy = dto.gpsAccuracyMeters ?? 10;
-    const capturedBy = ('agentId' in dto ? dto.agentId : undefined) ?? agentUserId;
+    // Attribution is always derived from the authenticated caller (or the
+    // platform inbox for public registrations). Never accept an agent ID from
+    // the request body, which would let a caller impersonate another agent.
+    const capturedBy = agentUserId;
 
     return this.prismaService.runInTransaction('ReadCommitted', async (tx) => {
       try {
