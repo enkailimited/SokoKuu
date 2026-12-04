@@ -424,6 +424,10 @@ export function PublicLandingView({ locale, onToggleLocale, onEnter }: PublicLan
             © {new Date().getFullYear()} SokoKuu TZ ·{' '}
             {isSw ? 'Soko kuu Tanzani la bidha kwa jumla.' : 'Tanzania wholesale marketplace.'}
           </p>
+          <nav className="flex items-center gap-3 text-xs font-semibold text-emerald-700" aria-label={isSw ? 'Viungo vya kisheria' : 'Legal links'}>
+            <a href="#/privacy" className="hover:underline">{isSw ? 'Faragha' : 'Privacy'}</a>
+            <a href="#/terms" className="hover:underline">{isSw ? 'Masharti' : 'Terms'}</a>
+          </nav>
         </div>
       </footer>
     </div>

@@ -10,6 +10,7 @@ import {
 } from './types/auth';
 import { AuthPortalView } from './components/AuthPortalView';
 import { PublicLandingView } from './components/PublicLandingView';
+import { LegalPage } from './components/LegalPage';
 import {
   BrandedAppBarWithAlerts,
   type MerchantNavView,
@@ -520,6 +521,19 @@ function SinglePlatformShell() {
           }}
         />
       </>
+    );
+  }
+
+  if (standaloneHash === '#/privacy' || standaloneHash === '#/terms') {
+    return (
+      <LegalPage
+        locale={locale}
+        page={standaloneHash === '#/privacy' ? 'privacy' : 'terms'}
+        onBack={() => {
+          window.location.hash = '';
+          setStandaloneHash('');
+        }}
+      />
     );
   }
 
