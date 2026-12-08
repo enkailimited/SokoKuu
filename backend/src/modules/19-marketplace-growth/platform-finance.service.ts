@@ -75,6 +75,32 @@ export type FinanceIncomeResponse = {
   limit: number;
 };
 
+export type AdminWalletTransactionItem = {
+  id: string;
+  businessProfileId: string;
+  merchantName: string;
+  merchantCode: string | null;
+  txRef: string;
+  txType: string;
+  purpose: string;
+  baseAmountTzs: string;
+  gatewayFeeTzs: string;
+  totalChargedTzs: string;
+  mnoNetwork: string | null;
+  payerPhoneE164: string | null;
+  status: string;
+  externalProviderRef: string | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
+export type AdminWalletTransactionsResponse = {
+  items: AdminWalletTransactionItem[];
+  total: number;
+  page: number;
+  limit: number;
+};
+
 const asBigInt = (value: bigint | null | undefined): bigint => value ?? 0n;
 
 @Injectable()
@@ -291,6 +317,58 @@ export class PlatformFinanceService {
     return {
       items,
       total: Number(countRows[0]?.total ?? 0n),
+      page,
+      limit,
+    };
+  }
+
+  /** Read-only Super Admin view of every Merchant wallet transaction. */
+  async walletTransactions(input: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    businessId?: string;
+  }): Promise<AdminWalletTransactionsResponse> {
+    const page = Math.min(Math.max(input.page ?? 1, 1), 10000);
+    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
+    const status = input.status?.trim() || '';
+    const businessId = input.businessId?.trim() || '';
+    const where: Prisma.MerchantWalletTransactionWhereInput = {
+      ...(status ? { status } : {}),
+      ...(businessId ? { businessProfileId: businessId } : {}),
+    };
+    const offset = (page - 1) * limit;
+    const [rows, total] = await Promise.all([
+      this.db.merchantWalletTransaction.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: offset,
+        take: limit,
+        include: { merchant: { select: { businessName: true, smsShortCode: true } } },
+      }),
+      this.db.merchantWalletTransaction.count({ where }),
+    ]);
+
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        businessProfileId: row.businessProfileId,
+        merchantName: row.merchant.businessName,
+        merchantCode: row.merchant.smsShortCode,
+        txRef: row.txRef,
+        txType: row.txType,
+        purpose: row.purpose,
+        baseAmountTzs: row.baseAmountTzs.toString(),
+        gatewayFeeTzs: row.gatewayFeeTzs.toString(),
+        totalChargedTzs: row.totalChargedTzs.toString(),
+        mnoNetwork: row.mnoNetwork,
+        payerPhoneE164: row.payerPhoneE164,
+        status: row.status,
+        externalProviderRef: row.externalProviderRef,
+        createdAt: row.createdAt.toISOString(),
+        completedAt: row.completedAt?.toISOString() ?? null,
+      })),
+      total,
       page,
       limit,
     };

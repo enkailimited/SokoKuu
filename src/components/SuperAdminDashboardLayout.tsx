@@ -23,6 +23,7 @@ import {
   Pencil,
   Percent,
   Plus,
+  ReceiptText,
   Scale,
   Search,
   ShieldCheck,
@@ -77,6 +78,7 @@ import { SalesLeadsDashboard } from './SalesLeadsDashboard';
 import { SalesStaffManagement } from './SalesStaffManagement';
 import { AdminDeliveryZonesPanel } from './AdminDeliveryZonesPanel';
 import { AdminFinancePanel } from './AdminFinancePanel';
+import { AdminTransactionsPanel } from './AdminTransactionsPanel';
 import { AdminMonetizationPanel } from './AdminMonetizationPanel';
 import { AdminSupportDeskPanel, SupportOpenCount } from './AdminSupportDeskPanel';
 import { WholesalerEodReconciliation } from './WholesalerEodReconciliation';
@@ -84,6 +86,7 @@ import { WholesalerEodReconciliation } from './WholesalerEodReconciliation';
 export type AdminSectionKey =
   | 'delivery_zones'
   | 'finance'
+  | 'transactions'
   | 'monetization'
   | 'support'
   | 'metrics'
@@ -875,6 +878,14 @@ export function SuperAdminDashboardLayout({
       icon: BarChart3,
     },
     {
+      key: 'transactions',
+      labelSw: 'Miamala & Kumbukumbu',
+      labelEn: 'Transactions & Audit',
+      metaSw: 'Wallet · Oda · Logs',
+      metaEn: 'Wallet · Orders · Logs',
+      icon: ReceiptText,
+    },
+    {
       key: 'monetization',
       labelSw: 'Mipangilio ya Ada & Ranking',
       labelEn: 'Fee & Ranking Settings',
@@ -1168,6 +1179,7 @@ export function SuperAdminDashboardLayout({
         {/* VIEW 2A: REGISTERED MERCHANTS LIST & SETTINGS */}
         {activeSection === 'delivery_zones' && <AdminDeliveryZonesPanel locale={locale} />}
         {activeSection === 'finance' && <AdminFinancePanel locale={locale} />}
+        {activeSection === 'transactions' && <AdminTransactionsPanel locale={locale} />}
         {activeSection === 'monetization' && <AdminMonetizationPanel locale={locale} />}
         {activeSection === 'support' && <AdminSupportDeskPanel locale={locale} />}
         {activeSection === 'merchants' && <AdminMerchantsDirectoryPanel locale={locale} />}

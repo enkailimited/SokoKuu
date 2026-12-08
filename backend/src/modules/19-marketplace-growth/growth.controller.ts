@@ -16,6 +16,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { ApiOperation } from '@nestjs/swagger';
 import { AuthenticatedUser } from '@common/security/auth.types';
 import {
   CurrentTenant,
@@ -76,6 +77,17 @@ export class AdminFinanceController {
     @Query('status') status?: string,
   ) {
     return this.service.income({ page, limit, source, status });
+  }
+
+  @Get('wallet-transactions')
+  @ApiOperation({ summary: 'List all Merchant wallet transactions for Super Admin audit' })
+  walletTransactions(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+    @Query('status') status?: string,
+    @Query('businessId') businessId?: string,
+  ) {
+    return this.service.walletTransactions({ page, limit, status, businessId });
   }
 }
 
