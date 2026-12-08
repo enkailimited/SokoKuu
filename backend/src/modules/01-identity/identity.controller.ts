@@ -129,7 +129,11 @@ export class IdentityController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ revoked: boolean }> {
     const refreshToken = dto.refreshToken ?? readCookie(req.headers.cookie, REFRESH_COOKIE_NAME);
-    this.identityService.revokeAccessToken(user.jti, user.sub);
+    // A normal logout invalidates only the bearer credential that made this
+    // request. Revoking by user ID would also reject a newly issued access
+    // token after a successful login/refresh until the old token TTL ends.
+    // User-wide revocation is reserved for administrative deactivation.
+    this.identityService.revokeAccessToken(user.jti, undefined);
     this.clearRefreshCookie(res);
     return this.identityService.logout(user.sub, { ...dto, refreshToken });
   }
