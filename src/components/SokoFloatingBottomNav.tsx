@@ -1,7 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Calculator, LayoutDashboard, Settings, Store } from 'lucide-react';
 import { t, type I18nKey, type Locale } from '../i18n';
-import { SokoKuuAppIcon } from './BrandLogo';
 
 export type FloatingBottomNavTab = 'dashboard' | 'sokoni' | 'pos' | 'settings';
 
@@ -46,17 +45,7 @@ export function SokoFloatingBottomNav({
       style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className="flex items-center gap-1.5">
-        {/* Left brand medallion — white circle with SokoKuu green emblem */}
-        <button
-          type="button"
-          onClick={() => onSelectTab('dashboard')}
-          aria-label={locale === 'sw' ? 'Rudi Dashibodi' : 'Back to dashboard'}
-          className="sk-brand-light flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(0,0,0,0.22)] ring-2 ring-[#15AC49] transition-transform duration-200 active:scale-95 cursor-pointer"
-        >
-          <SokoKuuAppIcon sizeClass="h-7 w-7" animated={false} />
-        </button>
-
-        <div className="relative min-w-0 flex-1 overflow-hidden rounded-r-full pr-1">
+        <div className="relative min-w-0 flex-1 overflow-hidden rounded-full">
           {/* Green arch lives in the icon zone only — labels sit below its baseline. */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[34px] overflow-hidden" aria-hidden="true">
             <svg

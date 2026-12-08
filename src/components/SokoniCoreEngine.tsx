@@ -487,6 +487,24 @@ export function SokoniCoreEngine({
     });
   };
 
+  // Let the shopper type the quantity directly on the product card instead of
+  // having to tap the +/- buttons repeatedly. Digits only, clamped to 0-999;
+  // an empty or zero value clears the selection for that product.
+  const setItemQty = (catalogId: string, raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 3);
+    const next = digits === '' ? 0 : Math.min(999, Number.parseInt(digits, 10));
+    setSelectedQtyByCatalogId((prev) => {
+      if (next === 0) {
+        if (!(catalogId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[catalogId];
+        return copy;
+      }
+      if (prev[catalogId] === next) return prev;
+      return { ...prev, [catalogId]: next };
+    });
+  };
+
   // Cache item snapshots so category switches preserve chosen items seamlessly
   const [selectedSnapshots, setSelectedSnapshots] = useState<Record<string, GlobalCatalogItemDto>>(
     {},
@@ -1101,9 +1119,18 @@ export function SokoniCoreEngine({
                         <Minus className="w-4 h-4" aria-hidden="true" />
                       </button>
 
-                      <span className="px-1 text-sm font-mono font-bold tabular-nums text-slate-900">
-                        {qty}
-                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        min={0}
+                        max={999}
+                        value={qty === 0 ? '' : String(qty)}
+                        placeholder="0"
+                        aria-label={isSw ? `Idadi ya ${item.canonicalSku}` : `Quantity for ${item.canonicalSku}`}
+                        onChange={(event) => setItemQty(item.id, event.target.value)}
+                        className="w-full min-w-0 flex-1 bg-transparent px-1 py-1 text-center text-sm font-mono font-bold tabular-nums text-slate-900 outline-none focus:bg-white"
+                      />
 
                       <button
                         type="button"
